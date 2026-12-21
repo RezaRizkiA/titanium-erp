@@ -1,0 +1,62 @@
+---
+description: Project context, ERP domain invariants, roadmap status, and engineering rules for Titanium ERP.
+---
+
+# Titanium ERP — Agent Guidelines & Project Context
+
+## 1. Project Identity & Domain Model
+- **Product:** Titanium ERP — a production-grade portfolio and reference ERP system modeling **PT Titanium Jaya Distribusi** (a B2B wholesale/trading distribution company operating multiple warehouses).
+- **Deployment Model:** **Single-Company Internal ERP** (non-SaaS, no multi-tenant `company_id` isolation; multi-warehouse operations belong to one company).
+- **Language Policy:**
+  - **Chat / Docs (PRD Specs):** Bahasa Indonesia (pragmatic, clear engineering explanations).
+  - **Application UI Copy, Code, Tests & Git Commits:** Consistent Business **English**.
+
+## 2. 5-Module MVP Roadmap & Current Status
+Build **strictly one module at a time** (PRD Spec $\rightarrow$ Implementation Plan $\rightarrow$ TDD Execution $\rightarrow$ Verification). Keep this section updated as modules progress:
+
+1. **Module 1 — Core Foundation, RBAC, Company Profile & Audit Log**
+   - **Spec (Approved):** `docs/superpowers/specs/2026-12-22-module-1-core-foundation-design.md`
+   - **Plan (Ready):** `docs/superpowers/plans/2026-12-22-module-1-core-foundation.md`
+   - **Status:** Ready for implementation (`0/8` tasks completed — check `- [ ]` checkboxes in the plan file when resuming).
+2. **Module 2 — Master Data & Catalog** *(Pending)*  
+   Warehouses (+ staff-to-warehouse scoping), Categories, Units of Measure (UoM), Products (SKU, reference prices, min stock), Suppliers, and Customers (credit limits & payment terms).
+3. **Module 3 — Inventory & Immutable Stock Ledger** *(Pending)*  
+   Per-warehouse stock balances, Inter-Warehouse Stock Transfers, Stock Opname adjustments, and append-only Stock Card (`stock_movements`).
+4. **Module 4 — Procurement (Procure-to-Pay)** *(Pending)*  
+   Purchase Order (PO) $\rightarrow$ Manager Approval $\rightarrow$ Goods Receipt (increases stock) $\rightarrow$ Supplier Accounts Payable (AP).
+5. **Module 5 — Sales (Order-to-Cash) & Executive Dashboard** *(Pending)*  
+   Sales Order (SO) with stock/credit check $\rightarrow$ Delivery Order (deducts stock) $\rightarrow$ Sales Invoice & Accounts Receivable (AR) payments $\rightarrow$ Executive summary dashboard.
+
+**Global Non-Goals (Out of MVP Scope):** Multi-tenant SaaS/billing, HR & Payroll, Full Double-Entry General Ledger accounting (MVP tracks operational AP/AR and inventory valuation only), and retail barcode POS cashier screens.
+
+## 3. Mandatory Engineering Workflow
+- **Resuming Work:** Always check `docs/superpowers/specs/` and the active plan in `docs/superpowers/plans/` first. Execute unchecked tasks (`- [ ]`) in order and mark them `- [x]` as each task's tests and commit succeed.
+- **New Modules / Major Features:** Never jump straight into coding. Run `superpowers:brainstorming` to write & get approval on the module's PRD/Design Spec, then `superpowers:writing-plans` to decompose into TDD tasks.
+- **TDD Task Cycle:** Write failing PHPUnit test $\rightarrow$ run test to confirm failure $\rightarrow$ write minimal idiomatic implementation $\rightarrow$ run tests/typecheck to confirm green $\rightarrow$ commit cleanly.
+
+## 4. Architecture & ERP Domain Invariants
+- **Directory Structure:** Standard Laravel 12 directories grouped cleanly by domain (`app/Enums`, `app/Models`, `app/Support`, `app/Http/Controllers/Admin`, `app/Http/Requests/Admin`, `routes/admin.php`, `resources/js/pages/admin/*`) — do **not** split into external `Modules/` packages.
+- **Auth & Staff Lifecycle Invariants:**
+  - Public `/register` and self-account deletion (`DELETE /settings/profile`) are permanently disabled; `/` redirects to `/dashboard` or `/login`.
+  - **Never hard-delete or soft-delete `User` records** (or committed ERP transaction ledgers) so historical foreign keys and audit trails never break. Access is revoked exclusively via `is_active = false`.
+  - Inactive users (`is_active = false`) cannot log in, are forcibly logged out on their next HTTP request if deactivated mid-session, and cannot request or execute SMTP password reset links/tokens.
+  - Admin-created or Admin-reset accounts get `must_change_password = true`: do **not** block navigation; show the persistent `TemporaryPasswordBanner` until the user updates their password via `/settings/password` (`different:current_password`) or completes an SMTP password reset.
+- **RBAC (`spatie/laravel-permission`):**
+  - Every user holds **exactly 1 Role** (`syncRoles([$role])`).
+  - 6 protected System Roles (`Super Admin`, `Operational Manager`, `Purchasing`, `Warehouse`, `Sales`, `Finance`) have `is_system = true` (cannot be renamed or deleted). `Super Admin` bypasses checks via `Gate::before` and is immutable in Role UI.
+  - **Anti-Lockout:** Users cannot deactivate themselves, and the system must reject any deactivation or role change that leaves `0` active `Super Admin` accounts.
+  - Permission naming convention: `<resource>.<action>` (e.g. `users.view`, `roles.manage`, `company-profile.update`, `audit-logs.view`). Vue `usePermission().can(...)` hides unauthorized UI controls, while backend routes/controllers **must** enforce permissions (`403`).
+- **Forensic Audit Log (`spatie/laravel-activitylog`):**
+  - 100% read-only (no update/delete endpoints or UI, even for `Super Admin`).
+  - Automatically injects HTTP `ip_address` and `user_agent` into `properties` when an HTTP request is active (with safe fallback in CLI/seeders).
+  - **Never** log plaintext or hashed `password` or `remember_token` values in `properties`.
+
+## 5. Tech Stack & Verification Commands
+- **Backend:** PHP 8.2+, Laravel 12, SQLite (keep SQL portable to MySQL/PostgreSQL).
+- **Frontend:** Inertia.js v2 (`@inertiajs/vue3`), Vue 3 (`<script setup lang="ts">`), TypeScript, Tailwind CSS v3, Radix-Vue components (`resources/js/components/ui/*`), Lucide icons, Ziggy `route()`.
+- **Testing Framework:** **PHPUnit 11.5** (`class FooTest extends Tests\TestCase` with `RefreshDatabase`) — **do not** write Pest closure tests (`pestphp/pest` is not installed, despite the leftover `tests/Pest.php` stub).
+- **Commands:**
+  - Backend tests: `php artisan test`
+  - TypeScript typecheck: `npx vue-tsc --noEmit`
+  - Production frontend build: `npm run build`
+  - Code style check: `./vendor/bin/pint --test` / `npm run format:check`
