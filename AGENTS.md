@@ -15,8 +15,8 @@ description: Project context, ERP domain invariants, roadmap status, and enginee
 Build **strictly one module at a time** (PRD Spec $\rightarrow$ Implementation Plan $\rightarrow$ TDD Execution $\rightarrow$ Verification). Keep this section updated as modules progress:
 
 1. **Module 1 — Core Foundation, RBAC, Company Profile & Audit Log**
-   - **Spec (Approved):** `docs/superpowers/specs/2026-12-22-module-1-core-foundation-design.md`
-   - **Plan (Ready):** `docs/superpowers/plans/2026-12-22-module-1-core-foundation.md`
+   - **Spec (Approved):** `docs/specs/2026-12-22-module-1-core-foundation-design.md`
+   - **Plan (Ready):** `docs/plans/2026-12-22-module-1-core-foundation.md`
    - **Status:** Ready for implementation (`0/8` tasks completed — check `- [ ]` checkboxes in the plan file when resuming).
 2. **Module 2 — Master Data & Catalog** *(Pending)*  
    Warehouses (+ staff-to-warehouse scoping), Categories, Units of Measure (UoM), Products (SKU, reference prices, min stock), Suppliers, and Customers (credit limits & payment terms).
@@ -30,7 +30,7 @@ Build **strictly one module at a time** (PRD Spec $\rightarrow$ Implementation P
 **Global Non-Goals (Out of MVP Scope):** Multi-tenant SaaS/billing, HR & Payroll, Full Double-Entry General Ledger accounting (MVP tracks operational AP/AR and inventory valuation only), and retail barcode POS cashier screens.
 
 ## 3. Mandatory Engineering Workflow
-- **Resuming Work:** Always check `docs/superpowers/specs/` and the active plan in `docs/superpowers/plans/` first. Execute unchecked tasks (`- [ ]`) in order and mark them `- [x]` as each task's tests and commit succeed.
+- **Resuming Work:** Always check `docs/specs/` and the active plan in `docs/plans/` ( plus GitHub Issues/PRs) first. Execute unchecked tasks (`- [ ]`) in order and mark them `- [x]` as each task's tests and commit succeed.
 - **New Modules / Major Features:** Never jump straight into coding. Run `superpowers:brainstorming` to write & get approval on the module's PRD/Design Spec, then `superpowers:writing-plans` to decompose into TDD tasks.
 - **TDD Task Cycle:** Write failing PHPUnit test $\rightarrow$ run test to confirm failure $\rightarrow$ write minimal idiomatic implementation $\rightarrow$ run tests/typecheck to confirm green $\rightarrow$ commit cleanly.
 
