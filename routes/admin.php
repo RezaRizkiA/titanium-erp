@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -9,7 +10,7 @@ Route::get('/users', [UserController::class, 'index'])
 
 Route::post('/users', [UserController::class, 'store'])
     ->middleware('permission:users.create')
-    ->name('users.store');
+    ->name('users.create');
 
 Route::put('/users/{user}', [UserController::class, 'update'])
     ->middleware('permission:users.update')
@@ -22,3 +23,19 @@ Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatu
 Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])
     ->middleware('permission:users.update')
     ->name('users.reset-password');
+
+Route::get('/roles', [RoleController::class, 'index'])
+    ->middleware('permission:roles.view')
+    ->name('roles.index');
+
+Route::post('/roles', [RoleController::class, 'store'])
+    ->middleware('permission:roles.manage')
+    ->name('roles.store');
+
+Route::put('/roles/{role}', [RoleController::class, 'update'])
+    ->middleware('permission:roles.manage')
+    ->name('roles.update');
+
+Route::delete('/roles/{role}', [RoleController::class, 'destroy'])
+    ->middleware('permission:roles.manage')
+    ->name('roles.destroy');
