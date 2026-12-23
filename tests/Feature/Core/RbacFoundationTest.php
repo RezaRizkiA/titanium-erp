@@ -40,7 +40,7 @@ class RbacFoundationTest extends TestCase
 
     public function test_super_admin_bypasses_all_permission_checks_and_user_erp_defaults_apply(): void
     {
-        // $this->seed(RoleAndPermissionSeeder::class);
+        $this->seed(RoleAndPermissionSeeder::class);
 
         $admin = User::factory()->create();
         $admin->assignRole(SystemRole::SuperAdmin->value);
