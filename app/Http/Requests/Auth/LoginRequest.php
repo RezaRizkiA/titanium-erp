@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\User;
+use App\Support\AuditLogger;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
@@ -40,6 +42,18 @@ class LoginRequest extends FormRequest
     public function authenticate(): void
     {
         $this->ensureIsNotRateLimited();
+
+        $user = User::where('email', $this->string('email')->toString())->first();
+
+        if ($user && ! $user->is_active) {
+            RateLimiter::hit($this->throttleKey());
+
+            AuditLogger::record('Auth', 'login_blocked_inactive', 'Blocked login attempt on inactive account', $user, [], $user);
+
+            throw ValidationException::withMessages([
+                'email' => 'Your account has been deactivated. Please contact your System Administrator.',
+            ]);
+        }
 
         if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
