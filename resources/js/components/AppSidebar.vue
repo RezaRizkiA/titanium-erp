@@ -3,10 +3,14 @@ import NavFooter from '@/components/NavFooter.vue';
 import NavMain from '@/components/NavMain.vue';
 import NavUser from '@/components/NavUser.vue';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
+import { usePermission } from '@/composables/usePermission';
 import { type NavItem } from '@/types';
 import { Link } from '@inertiajs/vue3';
-import { BookOpen, Folder, LayoutGrid } from 'lucide-vue-next';
+import { BookOpen, Folder, LayoutGrid, Users } from 'lucide-vue-next';
+import { computed } from 'vue';
 import AppLogo from './AppLogo.vue';
+
+const { can } = usePermission();
 
 const mainNavItems: NavItem[] = [
     {
@@ -15,6 +19,20 @@ const mainNavItems: NavItem[] = [
         icon: LayoutGrid,
     },
 ];
+
+const adminNavItems = computed<NavItem[]>(() => {
+    const items: NavItem[] = [];
+
+    if (can('users.view')) {
+        items.push({
+            title: 'Staff',
+            href: '/admin/users',
+            icon: Users,
+        });
+    }
+
+    return items;
+});
 
 const footerNavItems: NavItem[] = [
     {
@@ -45,7 +63,8 @@ const footerNavItems: NavItem[] = [
         </SidebarHeader>
 
         <SidebarContent>
-            <NavMain :items="mainNavItems" />
+            <NavMain title="Platform" :items="mainNavItems" />
+            <NavMain v-if="adminNavItems.length > 0" title="Administration" :items="adminNavItems" />
         </SidebarContent>
 
         <SidebarFooter>
