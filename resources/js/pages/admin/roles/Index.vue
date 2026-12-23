@@ -368,7 +368,7 @@ const confirmDelete = (): void => {
                                         <Checkbox
                                             :checked="createForm.permissions.includes(perm.name)"
                                             class="mt-0.5"
-                                            @update:checked="(checked: boolean) => togglePermission('create', perm.name, checked === true)"
+                                            @update:checked="(checked: boolean) => togglePermission('create', perm.name, checked)"
                                         />
                                         <div class="leading-tight">
                                             <div class="font-medium">{{ perm.label }}</div>
@@ -442,7 +442,7 @@ const confirmDelete = (): void => {
                                         <Checkbox
                                             :checked="editForm.permissions.includes(perm.name)"
                                             class="mt-0.5"
-                                            @update:checked="(checked: boolean) => togglePermission('edit', perm.name, checked === true)"
+                                            @update:checked="(checked: boolean) => togglePermission('edit', perm.name, checked)"
                                         />
                                         <div class="leading-tight">
                                             <div class="font-medium">{{ perm.label }}</div>

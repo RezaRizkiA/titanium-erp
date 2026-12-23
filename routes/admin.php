@@ -10,7 +10,7 @@ Route::get('/users', [UserController::class, 'index'])
 
 Route::post('/users', [UserController::class, 'store'])
     ->middleware('permission:users.create')
-    ->name('users.create');
+    ->name('users.store');
 
 Route::put('/users/{user}', [UserController::class, 'update'])
     ->middleware('permission:users.update')

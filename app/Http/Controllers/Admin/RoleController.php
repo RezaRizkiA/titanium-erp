@@ -31,13 +31,12 @@ class RoleController extends Controller
             ->map(fn (Role $role): array => [
                 'id' => $role->id,
                 'name' => $role->name,
-                'is_system' => (bool) $role->is_system,
+                'is_system' => $role->is_system,
                 'users_count' => (int) $role->users_count,
                 'permissions' => $role->name === SystemRole::SuperAdmin->value
                     ? SystemPermission::values()
                     : $role->permissions->pluck('name')->sort()->values()->all(),
             ])
-            ->values()
             ->all();
 
         return Inertia::render('admin/roles/Index', [
@@ -103,7 +102,7 @@ class RoleController extends Controller
         $nextPermissions = collect($validated['permissions'])->sort()->values()->all();
 
         DB::transaction(function () use ($request, $role, $validated, $previousName, $previousPermissions, $nextPermissions): void {
-            if (! $role->is_system && $previousName !== $validated['name']) {
+            if ($previousName !== $validated['name']) {
                 $role->update(['name' => $validated['name']]);
 
                 AuditLogger::record(
@@ -143,7 +142,7 @@ class RoleController extends Controller
 
     public function destroy(Request $request, Role $role): RedirectResponse
     {
-        if ($role->is_system || $role->name === SystemRole::SuperAdmin->value) {
+        if ($role->is_system) {
             throw ValidationException::withMessages([
                 'role' => 'System roles cannot be deleted.',
             ]);

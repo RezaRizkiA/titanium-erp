@@ -77,7 +77,7 @@ class UserManagementTest extends TestCase
             'is_active' => false,
         ])->assignRole(SystemRole::Sales->value);
 
-        $this->actingAs($superAdmin)->post('/admin/users', [
+        $this->actingAs($superAdmin)->post(route('admin.users.store'), [
             'name' => 'Budi Santoso',
             'email' => 'budi@titanium-erp.test',
             'phone' => '081234567890',

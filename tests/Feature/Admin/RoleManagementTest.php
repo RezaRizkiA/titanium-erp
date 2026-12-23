@@ -130,7 +130,7 @@ class RoleManagementTest extends TestCase
 
         $this->assertFalse($salesUser->can(SystemPermission::CompanyProfileView->value));
 
-        $this->actingAs($superAdmin)->post('/admin/roles', [
+        $this->actingAs($superAdmin)->post(route('admin.roles.store'), [
             'name' => 'Auditor External',
             'permissions' => [
                 SystemPermission::AuditLogsView->value,
@@ -154,7 +154,22 @@ class RoleManagementTest extends TestCase
             'subject_id' => $customRole->id,
         ]);
 
-        $this->actingAs($superAdmin)->put("/admin/roles/{$salesRole->id}", [
+        $this->actingAs($superAdmin)->put(route('admin.roles.update', $customRole), [
+            'name' => 'Senior External Auditor',
+            'permissions' => [
+                SystemPermission::AuditLogsView->value,
+                SystemPermission::CompanyProfileView->value,
+            ],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertSame('Senior External Auditor', $customRole->fresh()->name);
+        $this->assertDatabaseHas('activity_log', [
+            'log_name' => 'Role',
+            'event' => 'updated',
+            'subject_id' => $customRole->id,
+        ]);
+
+        $this->actingAs($superAdmin)->put(route('admin.roles.update', $salesRole), [
             'name' => SystemRole::Sales->value,
             'permissions' => [SystemPermission::CompanyProfileView->value],
         ])->assertRedirect()->assertSessionHasNoErrors();
@@ -174,7 +189,7 @@ class RoleManagementTest extends TestCase
             $changes['attributes']['permissions'] ?? null,
         );
 
-        $this->actingAs($superAdmin)->delete("/admin/roles/{$customRole->id}")
+        $this->actingAs($superAdmin)->delete(route('admin.roles.destroy', $customRole))
             ->assertRedirect()->assertSessionHasNoErrors();
 
         $this->assertDatabaseMissing('roles', ['id' => $customRole->id]);
