@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\CompanyProfileController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\UserController;
 use Illuminate\Support\Facades\Route;
@@ -39,3 +40,15 @@ Route::put('/roles/{role}', [RoleController::class, 'update'])
 Route::delete('/roles/{role}', [RoleController::class, 'destroy'])
     ->middleware('permission:roles.manage')
     ->name('roles.destroy');
+
+Route::get('/company-profile', [CompanyProfileController::class, 'edit'])
+    ->middleware('permission:company-profile.view')
+    ->name('company-profile.edit');
+
+Route::post('/company-profile', [CompanyProfileController::class, 'update'])
+    ->middleware('permission:company-profile.update')
+    ->name('company-profile.update');
+
+Route::delete('/company-profile/logo', [CompanyProfileController::class, 'destroyLogo'])
+    ->middleware('permission:company-profile.update')
+    ->name('company-profile.destroy-logo');

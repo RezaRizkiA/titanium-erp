@@ -6,7 +6,7 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, Sid
 import { usePermission } from '@/composables/usePermission';
 import { type NavItem } from '@/types';
 import { Link } from '@inertiajs/vue3';
-import { BookOpen, Folder, LayoutGrid, ShieldCheck, Users } from 'lucide-vue-next';
+import { BookOpen, Building2, Folder, LayoutGrid, ShieldCheck, Users } from 'lucide-vue-next';
 import { computed } from 'vue';
 import AppLogo from './AppLogo.vue';
 
@@ -36,6 +36,14 @@ const adminNavItems = computed<NavItem[]>(() => {
             title: 'Roles',
             href: '/admin/roles',
             icon: ShieldCheck,
+        });
+    }
+
+    if (can('company-profile.view')) {
+        items.push({
+            title: 'Company Profile',
+            href: '/admin/company-profile',
+            icon: Building2,
         });
     }
 

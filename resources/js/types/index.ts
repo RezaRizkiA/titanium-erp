@@ -8,6 +8,12 @@ export interface Auth {
     is_super_admin: boolean;
 }
 
+export interface CompanyBranding {
+    name: string;
+    logo_url: string | null;
+    currency_code: string;
+}
+
 export interface BreadcrumbItem {
     title: string;
     href: string;
@@ -23,6 +29,7 @@ export interface NavItem {
 export interface SharedData extends PageProps {
     name: string;
     quote: { message: string; author: string };
+    company: CompanyBranding;
     auth: Auth;
     flash: {
         success: string | null;

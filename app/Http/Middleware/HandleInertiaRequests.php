@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Enums\SystemRole;
+use App\Models\CompanyProfile;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -40,11 +41,17 @@ class HandleInertiaRequests extends Middleware
         [$message, $author] = str(Inspiring::quotes()->random())->explode('-');
 
         $user = $request->user();
+        $company = CompanyProfile::query()->find(1);
 
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             'quote' => ['message' => trim($message), 'author' => trim($author)],
+            'company' => [
+                'name' => $company?->name ?? 'PT Titanium Jaya Distribusi',
+                'logo_url' => $company?->logoUrl(),
+                'currency_code' => $company?->currency_code ?? 'IDR',
+            ],
             'auth' => [
                 'user' => $user ? [
                     'id' => $user->id,
