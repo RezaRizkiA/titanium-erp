@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\CompanyProfileController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\UserController;
@@ -52,3 +53,7 @@ Route::post('/company-profile', [CompanyProfileController::class, 'update'])
 Route::delete('/company-profile/logo', [CompanyProfileController::class, 'destroyLogo'])
     ->middleware('permission:company-profile.update')
     ->name('company-profile.destroy-logo');
+
+Route::get('/audit-logs', [AuditLogController::class, 'index'])
+    ->middleware('permission:audit-logs.view')
+    ->name('audit-logs.index');

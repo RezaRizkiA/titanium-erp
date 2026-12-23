@@ -6,7 +6,7 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, Sid
 import { usePermission } from '@/composables/usePermission';
 import { type NavItem } from '@/types';
 import { Link } from '@inertiajs/vue3';
-import { BookOpen, Building2, Folder, LayoutGrid, ShieldCheck, Users } from 'lucide-vue-next';
+import { BookOpen, Building2, Folder, LayoutGrid, ScrollText, ShieldCheck, Users } from 'lucide-vue-next';
 import { computed } from 'vue';
 import AppLogo from './AppLogo.vue';
 
@@ -44,6 +44,14 @@ const adminNavItems = computed<NavItem[]>(() => {
             title: 'Company Profile',
             href: '/admin/company-profile',
             icon: Building2,
+        });
+    }
+
+    if (can('audit-logs.view')) {
+        items.push({
+            title: 'Audit Logs',
+            href: '/admin/audit-logs',
+            icon: ScrollText,
         });
     }
 
