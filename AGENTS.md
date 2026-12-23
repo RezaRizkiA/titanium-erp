@@ -17,7 +17,7 @@ Build **strictly one module at a time** (PRD Spec $\rightarrow$ Implementation P
 1. **Module 1 — Core Foundation, RBAC, Company Profile & Audit Log**
    - **Spec (Approved):** `docs/specs/2026-12-22-module-1-core-foundation-design.md`
    - **Plan (Ready):** `docs/plans/2026-12-22-module-1-core-foundation.md`
-   - **Status:** Ready for implementation (`0/8` tasks completed — check `- [ ]` checkboxes in the plan file when resuming).
+   - **Status:** Completed (`7/7` tasks completed & verified).
 2. **Module 2 — Master Data & Catalog** *(Pending)*  
    Warehouses (+ staff-to-warehouse scoping), Categories, Units of Measure (UoM), Products (SKU, reference prices, min stock), Suppliers, and Customers (credit limits & payment terms).
 3. **Module 3 — Inventory & Immutable Stock Ledger** *(Pending)*  
@@ -52,7 +52,7 @@ Build **strictly one module at a time** (PRD Spec $\rightarrow$ Implementation P
   - **Never** log plaintext or hashed `password` or `remember_token` values in `properties`.
 
 ## 5. Tech Stack & Verification Commands
-- **Backend:** PHP 8.2+, Laravel 12, SQLite (keep SQL portable to MySQL/PostgreSQL).
+- **Backend:** PHP 8.2+, Laravel 12, PostgreSQL).
 - **Frontend:** Inertia.js v2 (`@inertiajs/vue3`), Vue 3 (`<script setup lang="ts">`), TypeScript, Tailwind CSS v3, Radix-Vue components (`resources/js/components/ui/*`), Lucide icons, Ziggy `route()`.
 - **Testing Framework:** **PHPUnit 11.5** (`class FooTest extends Tests\TestCase` with `RefreshDatabase`) — **do not** write Pest closure tests (`pestphp/pest` is not installed, despite the leftover `tests/Pest.php` stub).
 - **Commands:**
