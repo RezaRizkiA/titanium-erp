@@ -30,11 +30,12 @@ class PasswordResetLinkController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
-        $request->validate([
-            'email' => 'required|email',
+        $validated = $request->validate([
+            'email' => ['required', 'email'],
         ]);
 
-        $user = User::where('email', $request->string('email')->toString())->first();
+        $email = mb_strtolower(trim($validated['email']));
+        $user = User::where('email', $email)->first();
 
         if ($user && ! $user->is_active) {
             throw ValidationException::withMessages([
@@ -42,9 +43,7 @@ class PasswordResetLinkController extends Controller
             ]);
         }
 
-        Password::sendResetLink(
-            $request->only('email')
-        );
+        Password::sendResetLink(['email' => $email]);
 
         return back()->with('status', __('A reset link will be sent if the account exists.'));
     }

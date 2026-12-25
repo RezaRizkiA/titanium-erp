@@ -36,13 +36,14 @@ class NewPasswordController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
-        $request->validate([
+        $validated = $request->validate([
             'token' => 'required',
             'email' => 'required|email',
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
         ]);
 
-        $user = User::where('email', $request->string('email')->toString())->first();
+        $email = mb_strtolower(trim($validated['email']));
+        $user = User::where('email', $email)->first();
 
         if ($user && ! $user->is_active) {
             throw ValidationException::withMessages([
@@ -54,7 +55,10 @@ class NewPasswordController extends Controller
         // will update the password on an actual user model and persist it to the
         // database. Otherwise we will parse the error and return the response.
         $status = Password::reset(
-            $request->only('email', 'password', 'password_confirmation', 'token'),
+            [
+                ...$request->only('password', 'password_confirmation', 'token'),
+                'email' => $email,
+            ],
             function ($user) use ($request) {
                 $user->forceFill([
                     'password' => Hash::make($request->password),

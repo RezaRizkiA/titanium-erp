@@ -3,6 +3,7 @@
 namespace Tests\Feature\Auth;
 
 use App\Models\User;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -135,5 +136,88 @@ class AuthHardeningTest extends TestCase
 
         $this->assertFalse($resetUser->fresh()->must_change_password);
         $this->assertTrue(Activity::where('log_name', 'Auth')->where('event', 'password_reset')->exists());
+    }
+
+    public function test_auth_and_password_reset_lookup_emails_case_insensitively(): void
+    {
+        Notification::fake();
+
+        $active = User::factory()->create([
+            'email' => 'alice.auth@titanium-erp.test',
+            'is_active' => true,
+        ]);
+
+        $this->post('/login', [
+            'email' => '  ALICE.AUTH@TITANIUM-ERP.TEST  ',
+            'password' => 'password',
+        ])->assertRedirect('/dashboard');
+        $this->assertAuthenticatedAs($active);
+        $this->post('/logout');
+
+        $inactive = User::factory()->create([
+            'email' => 'inactive.case@titanium-erp.test',
+            'is_active' => false,
+        ]);
+
+        Activity::query()->delete();
+
+        $this->post('/login', [
+            'email' => 'INACTIVE.CASE@TITANIUM-ERP.TEST',
+            'password' => 'password',
+        ])->assertSessionHasErrors('email');
+        $this->assertGuest();
+        $this->assertDatabaseHas('activity_log', [
+            'log_name' => 'Auth',
+            'event' => 'login_blocked_inactive',
+            'subject_id' => $inactive->id,
+        ]);
+
+        $this->post('/forgot-password', [
+            'email' => 'INACTIVE.CASE@TITANIUM-ERP.TEST',
+        ])->assertSessionHasErrors('email');
+        Notification::assertNothingSent();
+
+        $resetUser = User::factory()->create([
+            'email' => 'reset.case@titanium-erp.test',
+            'is_active' => true,
+            'must_change_password' => true,
+        ]);
+
+        $this->post('/forgot-password', [
+            'email' => 'RESET.CASE@TITANIUM-ERP.TEST',
+        ])->assertSessionHasNoErrors();
+        Notification::assertSentTo($resetUser, ResetPassword::class);
+
+        $token = Password::createToken($resetUser);
+
+        $this->post('/reset-password', [
+            'token' => $token,
+            'email' => 'RESET.CASE@TITANIUM-ERP.TEST',
+            'password' => 'CaseResetPass123!',
+            'password_confirmation' => 'CaseResetPass123!',
+        ])->assertSessionHasNoErrors();
+
+        $resetUser->refresh();
+        $this->assertTrue(Hash::check('CaseResetPass123!', $resetUser->password));
+        $this->assertFalse($resetUser->must_change_password);
+
+        $replayUser = User::factory()->create([
+            'email' => 'replay.case@titanium-erp.test',
+            'is_active' => true,
+            'must_change_password' => true,
+        ]);
+        $replayToken = Password::createToken($replayUser);
+        $replayUser->update(['is_active' => false]);
+
+        $this->post('/reset-password', [
+            'token' => $replayToken,
+            'email' => 'REPLAY.CASE@TITANIUM-ERP.TEST',
+            'password' => 'ReplayBlocked123!',
+            'password_confirmation' => 'ReplayBlocked123!',
+        ])->assertSessionHasErrors('email');
+
+        $replayUser->refresh();
+        $this->assertFalse(Hash::check('ReplayBlocked123!', $replayUser->password));
+        $this->assertTrue($replayUser->must_change_password);
     }
 }

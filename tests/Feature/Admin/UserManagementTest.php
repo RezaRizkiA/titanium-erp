@@ -344,4 +344,51 @@ class UserManagementTest extends TestCase
         $this->assertFalse($superAdmin->must_change_password);
         $this->assertTrue(Hash::check('OriginalSuperPass123!', $superAdmin->password));
     }
+
+    public function test_staff_emails_are_normalized_to_lowercase_and_unique_case_insensitively(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $superAdmin = User::factory()->create(['is_active' => true]);
+        $superAdmin->assignRole(SystemRole::SuperAdmin->value);
+
+        $otherStaff = User::factory()->create(['is_active' => true]);
+        $otherStaff->assignRole(SystemRole::Sales->value);
+
+        $this->actingAs($superAdmin)->post(route('admin.users.store'), [
+            'name' => 'Alice Case Test',
+            'email' => '  Alice@Titanium-ERP.test  ',
+            'role' => SystemRole::Sales->value,
+            'password' => 'TempPass123!',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $alice = User::where('email', 'alice@titanium-erp.test')->firstOrFail();
+
+        $this->actingAs($superAdmin)->postJson(route('admin.users.store'), [
+            'name' => 'Alice Duplicate',
+            'email' => 'ALICE@TITANIUM-ERP.TEST',
+            'role' => SystemRole::Sales->value,
+            'password' => 'TempPass123!',
+        ])->assertUnprocessable()->assertJsonValidationErrors('email');
+
+        $this->actingAs($superAdmin)->put(route('admin.users.update', $alice), [
+            'name' => 'Alice Updated',
+            'email' => '  Alice.Updated@Titanium-ERP.test  ',
+            'role' => SystemRole::Sales->value,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertSame('alice.updated@titanium-erp.test', $alice->fresh()->email);
+
+        $this->actingAs($superAdmin)->putJson(route('admin.users.update', $otherStaff), [
+            'name' => $otherStaff->name,
+            'email' => 'ALICE.UPDATED@TITANIUM-ERP.TEST',
+            'role' => SystemRole::Sales->value,
+        ])->assertUnprocessable()->assertJsonValidationErrors('email');
+
+        $directUser = User::factory()->create([
+            'email' => '  Direct.Model@Titanium-ERP.TEST  ',
+        ]);
+
+        $this->assertSame('direct.model@titanium-erp.test', $directUser->fresh()->email);
+    }
 }

@@ -60,4 +60,29 @@ class ProfileUpdateTest extends TestCase
 
         $this->assertNotNull($user->refresh()->email_verified_at);
     }
+
+    public function test_profile_update_normalizes_uppercase_email_to_lowercase(): void
+    {
+        User::factory()->create(['email' => 'existing@titanium-erp.test']);
+        $user = User::factory()->create();
+
+        $this
+            ->actingAs($user)
+            ->patch('/settings/profile', [
+                'name' => $user->name,
+                'email' => '  Updated.User@Titanium-ERP.TEST  ',
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect('/settings/profile');
+
+        $this->assertSame('updated.user@titanium-erp.test', $user->fresh()->email);
+
+        $this
+            ->actingAs($user)
+            ->patch('/settings/profile', [
+                'name' => $user->name,
+                'email' => 'EXISTING@TITANIUM-ERP.TEST',
+            ])
+            ->assertSessionHasErrors('email');
+    }
 }
