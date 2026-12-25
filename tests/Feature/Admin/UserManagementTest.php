@@ -224,7 +224,7 @@ class UserManagementTest extends TestCase
         $this->assertSame([SystemRole::SuperAdmin->value], $superAdmin->fresh()->getRoleNames()->all());
 
         $this->actingAs($delegatedUpdater)->patchJson("/admin/users/{$superAdmin->id}/toggle-status")
-            ->assertUnprocessable();
+            ->assertForbidden();
 
         $this->assertTrue($superAdmin->fresh()->is_active);
 
@@ -248,5 +248,100 @@ class UserManagementTest extends TestCase
         ])->assertRedirect()->assertSessionHasNoErrors();
 
         $this->assertSame([SystemRole::Sales->value], $superAdmin->fresh()->getRoleNames()->all());
+    }
+
+    public function test_delegated_non_super_admin_cannot_create_promote_modify_or_reset_super_admin(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $superAdmin = User::factory()->create([
+            'is_active' => true,
+            'must_change_password' => false,
+            'password' => 'OriginalSuperPass123!',
+        ]);
+        $superAdmin->assignRole(SystemRole::SuperAdmin->value);
+
+        $secondSuperAdmin = User::factory()->create(['is_active' => true]);
+        $secondSuperAdmin->assignRole(SystemRole::SuperAdmin->value);
+
+        $salesStaff = User::factory()->create(['is_active' => true]);
+        $salesStaff->assignRole(SystemRole::Sales->value);
+
+        $delegatedAdmin = User::factory()->create(['is_active' => true]);
+        $delegatedAdmin->assignRole(SystemRole::OperationalManager->value);
+        $delegatedAdmin->givePermissionTo([
+            SystemPermission::UsersCreate->value,
+            SystemPermission::UsersUpdate->value,
+        ]);
+
+        // Allowed: managing regular non-Super Admin staff still works
+        $this->actingAs($delegatedAdmin)->post('/admin/users', [
+            'name' => 'Allowed Regular Staff',
+            'email' => 'regular@titanium-erp.test',
+            'role' => SystemRole::Warehouse->value,
+            'password' => 'TempPass123!',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('users', ['email' => 'regular@titanium-erp.test']);
+
+        $this->actingAs($delegatedAdmin)->put("/admin/users/{$salesStaff->id}", [
+            'name' => 'Updated Sales Staff',
+            'email' => $salesStaff->email,
+            'role' => SystemRole::Purchasing->value,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertSame([SystemRole::Purchasing->value], $salesStaff->fresh()->getRoleNames()->all());
+
+        // Blocked: creating a Super Admin
+        $this->actingAs($delegatedAdmin)->postJson('/admin/users', [
+            'name' => 'Escalated Admin',
+            'email' => 'escalated@titanium-erp.test',
+            'role' => SystemRole::SuperAdmin->value,
+            'password' => 'TempPass123!',
+        ])->assertForbidden();
+
+        $this->assertDatabaseMissing('users', ['email' => 'escalated@titanium-erp.test']);
+
+        // Blocked: self-promotion to Super Admin
+        $this->actingAs($delegatedAdmin)->putJson("/admin/users/{$delegatedAdmin->id}", [
+            'name' => $delegatedAdmin->name,
+            'email' => $delegatedAdmin->email,
+            'role' => SystemRole::SuperAdmin->value,
+        ])->assertForbidden();
+
+        $this->assertSame([SystemRole::OperationalManager->value], $delegatedAdmin->fresh()->getRoleNames()->all());
+
+        // Blocked: promoting another staff member to Super Admin
+        $this->actingAs($delegatedAdmin)->putJson("/admin/users/{$salesStaff->id}", [
+            'name' => $salesStaff->name,
+            'email' => $salesStaff->email,
+            'role' => SystemRole::SuperAdmin->value,
+        ])->assertForbidden();
+
+        $this->assertSame([SystemRole::Purchasing->value], $salesStaff->fresh()->getRoleNames()->all());
+
+        // Blocked: editing/demoting an existing Super Admin (even when 2 active Super Admins exist)
+        $this->actingAs($delegatedAdmin)->putJson("/admin/users/{$superAdmin->id}", [
+            'name' => 'Tampered Super Admin',
+            'email' => $superAdmin->email,
+            'role' => SystemRole::Sales->value,
+        ])->assertForbidden();
+
+        $this->assertSame([SystemRole::SuperAdmin->value], $superAdmin->fresh()->getRoleNames()->all());
+
+        // Blocked: deactivating a Super Admin (even when 2 active Super Admins exist)
+        $this->actingAs($delegatedAdmin)->patchJson("/admin/users/{$superAdmin->id}/toggle-status")
+            ->assertForbidden();
+
+        $this->assertTrue($superAdmin->fresh()->is_active);
+
+        // Blocked: resetting a Super Admin's temporary password
+        $this->actingAs($delegatedAdmin)->postJson("/admin/users/{$superAdmin->id}/reset-password", [
+            'password' => 'HijackedPass999!',
+        ])->assertForbidden();
+
+        $superAdmin->refresh();
+        $this->assertFalse($superAdmin->must_change_password);
+        $this->assertTrue(Hash::check('OriginalSuperPass123!', $superAdmin->password));
     }
 }

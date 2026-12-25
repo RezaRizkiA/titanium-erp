@@ -76,6 +76,8 @@ class UserController extends Controller
     {
         $validated = $request->validated();
 
+        $this->abortUnlessCanTouchSuperAdmin($request->user(), nextRole: $validated['role']);
+
         DB::transaction(function () use ($validated): void {
             $user = new User([
                 'name' => $validated['name'],
@@ -99,6 +101,9 @@ class UserController extends Controller
     public function update(UpdateUserRequest $request, User $user): RedirectResponse
     {
         $validated = $request->validated();
+
+        $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $user, nextRole: $validated['role']);
+
         $previousRole = $user->getRoleNames()->first();
 
         if (
@@ -143,6 +148,8 @@ class UserController extends Controller
 
     public function toggleStatus(Request $request, User $user): RedirectResponse
     {
+        $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $user);
+
         if ($user->is_active && $request->user()?->is($user)) {
             throw ValidationException::withMessages([
                 'status' => 'You cannot deactivate your own account.',
@@ -168,6 +175,8 @@ class UserController extends Controller
 
     public function resetPassword(ResetTemporaryPasswordRequest $request, User $user): RedirectResponse
     {
+        $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $user);
+
         DB::transaction(function () use ($request, $user): void {
             $user->forceFill([
                 'password' => $request->validated('password'),
@@ -185,6 +194,18 @@ class UserController extends Controller
 
         return redirect()->route('admin.users.index')
             ->with('success', 'Temporary password has been reset.');
+    }
+
+    private function abortUnlessCanTouchSuperAdmin(?User $actor, ?User $target = null, ?string $nextRole = null): void
+    {
+        if ($actor?->hasRole(SystemRole::SuperAdmin->value)) {
+            return;
+        }
+
+        $touchesSuperAdmin = $nextRole === SystemRole::SuperAdmin->value
+            || ($target !== null && $target->hasRole(SystemRole::SuperAdmin->value));
+
+        abort_if($touchesSuperAdmin, 403, 'Only Super Admin can manage Super Admin accounts.');
     }
 
     private function activeSuperAdminCount(): int
