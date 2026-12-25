@@ -59,4 +59,18 @@ export interface User {
     updated_at: string;
 }
 
+export interface PaginationLink {
+    url: string | null;
+    label: string;
+    active: boolean;
+}
+
+export interface PaginatedData<T> {
+    data: T[];
+    links: PaginationLink[];
+    from: number | null;
+    to: number | null;
+    total: number;
+}
+
 export type BreadcrumbItemType = BreadcrumbItem;

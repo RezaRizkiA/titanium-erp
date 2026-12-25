@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import InputError from '@/components/InputError.vue';
+import TablePagination from '@/components/TablePagination.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -7,10 +8,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { usePermission } from '@/composables/usePermission';
 import AppLayout from '@/layouts/AppLayout.vue';
-import { type BreadcrumbItem, type SharedData } from '@/types';
-import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
+import { type BreadcrumbItem, type PaginatedData, type SharedData } from '@/types';
+import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import { Check, Copy, KeyRound, Pencil, Plus, RefreshCw, Search, UserCheck, UserX } from 'lucide-vue-next';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 interface StaffRow {
     id: number;
@@ -24,20 +25,6 @@ interface StaffRow {
     role: string | null;
 }
 
-interface PaginationLink {
-    url: string | null;
-    label: string;
-    active: boolean;
-}
-
-interface PaginatedUsers {
-    data: StaffRow[];
-    links: PaginationLink[];
-    from: number | null;
-    to: number | null;
-    total: number;
-}
-
 interface Filters {
     search: string;
     role: string;
@@ -45,7 +32,7 @@ interface Filters {
 }
 
 const props = defineProps<{
-    users: PaginatedUsers;
+    users: PaginatedData<StaffRow>;
     roles: string[];
     filters: Filters;
 }>();
@@ -67,6 +54,15 @@ const flashError = computed(() => page.props.flash?.error ?? null);
 const search = ref(props.filters.search);
 const roleFilter = ref(props.filters.role);
 const statusFilter = ref(props.filters.status);
+
+watch(
+    () => props.filters,
+    (nextFilters) => {
+        search.value = nextFilters.search;
+        roleFilter.value = nextFilters.role;
+        statusFilter.value = nextFilters.status;
+    },
+);
 const statusActionError = ref<string | null>(null);
 
 const isCreateOpen = ref(false);
@@ -248,10 +244,6 @@ const formatLastLogin = (value: string | null): string => {
         timeStyle: 'short',
     }).format(new Date(value));
 };
-
-const formatPaginationLabel = (label: string): string => {
-    return label.replace(/&laquo;/g, '«').replace(/&raquo;/g, '»');
-};
 </script>
 
 <template>
@@ -409,32 +401,7 @@ const formatPaginationLabel = (label: string): string => {
                         </table>
                     </div>
 
-                    <div
-                        v-if="users.total > 0"
-                        class="flex flex-col items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground sm:flex-row"
-                    >
-                        <div>Showing {{ users.from }}–{{ users.to }} of {{ users.total }} staff members</div>
-                        <div class="flex flex-wrap items-center gap-1">
-                            <template v-for="(link, index) in users.links" :key="index">
-                                <Link
-                                    v-if="link.url"
-                                    :href="link.url"
-                                    preserve-scroll
-                                    :class="[
-                                        'inline-flex h-8 min-w-8 items-center justify-center rounded-md border px-2.5 text-xs transition-colors',
-                                        link.active
-                                            ? 'border-primary bg-primary text-primary-foreground'
-                                            : 'hover:bg-accent hover:text-accent-foreground',
-                                    ]"
-                                >
-                                    {{ formatPaginationLabel(link.label) }}
-                                </Link>
-                                <span v-else class="inline-flex h-8 min-w-8 items-center justify-center rounded-md border px-2.5 text-xs opacity-50">
-                                    {{ formatPaginationLabel(link.label) }}
-                                </span>
-                            </template>
-                        </div>
-                    </div>
+                    <TablePagination :links="users.links" :from="users.from" :to="users.to" :total="users.total" item-label="staff members" />
                 </CardContent>
             </Card>
         </div>

@@ -1,14 +1,15 @@
 <script setup lang="ts">
+import TablePagination from '@/components/TablePagination.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
-import { type BreadcrumbItem } from '@/types';
-import { Head, Link, router } from '@inertiajs/vue3';
+import { type BreadcrumbItem, type PaginatedData } from '@/types';
+import { Head, router } from '@inertiajs/vue3';
 import { Eye, Filter, Lock, Monitor, RotateCcw } from 'lucide-vue-next';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 interface AuditLogRow {
     id: number;
@@ -21,20 +22,6 @@ interface AuditLogRow {
     user_agent: string | null;
     old: Record<string, unknown>;
     attributes: Record<string, unknown>;
-}
-
-interface PaginationLink {
-    url: string | null;
-    label: string;
-    active: boolean;
-}
-
-interface PaginatedLogs {
-    data: AuditLogRow[];
-    links: PaginationLink[];
-    from: number | null;
-    to: number | null;
-    total: number;
 }
 
 interface UserOption {
@@ -51,7 +38,7 @@ interface Filters {
 }
 
 const props = defineProps<{
-    logs: PaginatedLogs;
+    logs: PaginatedData<AuditLogRow>;
     users: UserOption[];
     categories: string[];
     events: string[];
@@ -70,6 +57,17 @@ const categoryFilter = ref(props.filters.category);
 const eventFilter = ref(props.filters.event);
 const dateFromFilter = ref(props.filters.date_from);
 const dateToFilter = ref(props.filters.date_to);
+
+watch(
+    () => props.filters,
+    (nextFilters) => {
+        causerFilter.value = nextFilters.causer_id;
+        categoryFilter.value = nextFilters.category;
+        eventFilter.value = nextFilters.event;
+        dateFromFilter.value = nextFilters.date_from;
+        dateToFilter.value = nextFilters.date_to;
+    },
+);
 
 const isDetailOpen = ref(false);
 const selectedLog = ref<AuditLogRow | null>(null);
@@ -284,33 +282,7 @@ const diffRows = computed(() => {
                         </table>
                     </div>
 
-                    <div
-                        v-if="logs.total > 0"
-                        class="flex flex-col items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground sm:flex-row"
-                    >
-                        <span>Showing {{ logs.from ?? 0 }}–{{ logs.to ?? 0 }} of {{ logs.total }} entries</span>
-                        <div class="flex flex-wrap items-center gap-1">
-                            <template v-for="(link, index) in logs.links" :key="index">
-                                <Link
-                                    v-if="link.url"
-                                    :href="link.url"
-                                    preserve-scroll
-                                    class="inline-flex h-8 min-w-8 items-center justify-center rounded-md border px-2.5 text-xs transition-colors"
-                                    :class="
-                                        link.active
-                                            ? 'border-primary bg-primary text-primary-foreground'
-                                            : 'border-input bg-background hover:bg-muted'
-                                    "
-                                    v-html="link.label"
-                                />
-                                <span
-                                    v-else
-                                    class="inline-flex h-8 min-w-8 items-center justify-center rounded-md border border-input/60 px-2.5 text-xs opacity-50"
-                                    v-html="link.label"
-                                />
-                            </template>
-                        </div>
-                    </div>
+                    <TablePagination :links="logs.links" :from="logs.from" :to="logs.to" :total="logs.total" item-label="entries" />
                 </CardContent>
             </Card>
         </div>
