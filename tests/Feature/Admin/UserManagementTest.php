@@ -98,6 +98,18 @@ class UserManagementTest extends TestCase
         $this->assertTrue(Hash::check('TempPass123!', $staff->password));
         $this->assertSame([SystemRole::Warehouse->value], $staff->getRoleNames()->all());
 
+        $initialRoleLog = Activity::query()
+            ->where('log_name', 'User')
+            ->where('event', 'role_assigned')
+            ->where('subject_type', User::class)
+            ->where('subject_id', $staff->id)
+            ->firstOrFail();
+
+        $initialRoleChanges = $initialRoleLog->attribute_changes?->toArray() ?? [];
+        $this->assertSame($superAdmin->id, $initialRoleLog->causer_id);
+        $this->assertSame([], $initialRoleChanges['old'] ?? null);
+        $this->assertSame(SystemRole::Warehouse->value, $initialRoleChanges['attributes']['role'] ?? null);
+
         $this->actingAs($superAdmin)
             ->get('/admin/users?search=Budi&role=Warehouse&status=active')
             ->assertOk()

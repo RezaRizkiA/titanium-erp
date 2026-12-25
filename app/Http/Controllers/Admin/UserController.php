@@ -78,7 +78,7 @@ class UserController extends Controller
 
         $this->abortUnlessCanTouchSuperAdmin($request->user(), nextRole: $validated['role']);
 
-        DB::transaction(function () use ($validated): void {
+        DB::transaction(function () use ($request, $validated): void {
             $targetRole = Role::query()
                 ->where('name', $validated['role'])
                 ->where('guard_name', 'web')
@@ -104,6 +104,18 @@ class UserController extends Controller
             $user->save();
 
             $user->syncRoles([$targetRole]);
+
+            AuditLogger::record(
+                logName: 'User',
+                event: 'role_assigned',
+                description: "Assigned initial role {$targetRole->name} to {$user->name}",
+                subject: $user,
+                causer: $request->user(),
+                attributeChanges: [
+                    'old' => [],
+                    'attributes' => ['role' => $targetRole->name],
+                ],
+            );
         });
 
         return redirect()->route('admin.users.index')
