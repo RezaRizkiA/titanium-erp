@@ -58,7 +58,13 @@ class LoginRequest extends FormRequest
         if ($user && ! $user->is_active) {
             RateLimiter::hit($this->throttleKey());
 
-            AuditLogger::record('Auth', 'login_blocked_inactive', 'Blocked login attempt on inactive account', $user, [], $user);
+            AuditLogger::record(
+                logName: 'Auth',
+                event: 'login_blocked_inactive',
+                description: "Blocked login attempt on inactive account ({$user->email})",
+                subject: $user,
+                causer: null,
+            );
 
             throw ValidationException::withMessages([
                 'email' => 'Your account has been deactivated. Please contact your System Administrator.',

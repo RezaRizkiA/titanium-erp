@@ -220,4 +220,29 @@ class AuthHardeningTest extends TestCase
         $this->assertFalse(Hash::check('ReplayBlocked123!', $replayUser->password));
         $this->assertTrue($replayUser->must_change_password);
     }
+
+    public function test_blocked_inactive_login_does_not_attribute_causer_to_target_account(): void
+    {
+        $inactive = User::factory()->create(['is_active' => false]);
+
+        Activity::query()->delete();
+
+        $this->post('/login', [
+            'email' => $inactive->email,
+            'password' => 'wrong-password',
+        ])->assertSessionHasErrors('email');
+        $this->assertGuest();
+
+        $log = Activity::query()
+            ->where('log_name', 'Auth')
+            ->where('event', 'login_blocked_inactive')
+            ->latest('id')
+            ->firstOrFail();
+
+        $this->assertSame(User::class, $log->subject_type);
+        $this->assertSame($inactive->id, $log->subject_id);
+        $this->assertNull($log->causer_id);
+        $this->assertNull($log->causer_type);
+        $this->assertNotEmpty($log->properties['ip_address'] ?? null);
+    }
 }
