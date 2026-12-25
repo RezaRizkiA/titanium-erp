@@ -175,7 +175,7 @@ Menjalankan `php artisan migrate:fresh --seed` wajib menghasilkan lingkungan dem
 ## 5. Batasan Teknis (*Constraints*) & Pendekatan Arsitektur
 
 ### 5.1 Constraints
-* **Tech Stack Eksisting:** PHP 8.2+, Laravel 12, SQLite (dev & automated testing) / kompatibel MySQL & PostgreSQL, Inertia.js v2 (`@inertiajs/vue3`), Vue 3 Composition API + TypeScript, Tailwind CSS v3 + komponen Radix-Vue (`resources/js/components/ui/*`), Ziggy, dan PHPUnit 11.5 (`php artisan test`) untuk *testing*.
+* **Tech Stack Eksisting:** PHP 8.2+, Laravel 12, kompatibel PostgreSQL, Inertia.js v2 (`@inertiajs/vue3`), Vue 3 Composition API + TypeScript, Tailwind CSS v3 + komponen Radix-Vue (`resources/js/components/ui/*`), Ziggy, dan PHPUnit 11.5 (`php artisan test`) untuk *testing*.
 * **Bahasa Antarmuka (UI Copy) *(Keputusan Builder)*:** Seluruh label UI, tombol, tabel, dan pesan validasi aplikasi menggunakan **Bahasa Inggris bisnis yang konsisten** agar menyatu mulus dengan komponen/halaman starter kit yang sudah ada (`Login`, `Dashboard`, `Profile`, `Password`, `Appearance`) dan profesional untuk portofolio global maupun lokal.
 * **Keamanan Backend + UX Frontend:** Penyembunyian menu/tombol di Vue hanyalah bantuan UX; setiap route dan aksi backend wajib diproteksi middleware/policy permission Laravel (mengembalikan HTTP `403 Forbidden` jika user tak berizin menembak URL secara langsung).
 
