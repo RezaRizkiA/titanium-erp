@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use DateTimeImmutable;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -19,8 +20,8 @@ class AuditLogController extends Controller
         $causerId = trim((string) $request->query('causer_id', ''));
         $category = trim((string) $request->query('category', ''));
         $event = trim((string) $request->query('event', ''));
-        $dateFrom = trim((string) $request->query('date_from', ''));
-        $dateTo = trim((string) $request->query('date_to', ''));
+        $dateFrom = $this->normalizeDateFilter((string) $request->query('date_from', ''));
+        $dateTo = $this->normalizeDateFilter((string) $request->query('date_to', ''));
 
         $logs = Activity::query()
             ->with('causer')
@@ -85,5 +86,22 @@ class AuditLogController extends Controller
                 'date_to' => $dateTo,
             ],
         ]);
+    }
+
+    private function normalizeDateFilter(string $value): string
+    {
+        $trimmed = trim($value);
+
+        if ($trimmed === '') {
+            return '';
+        }
+
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $trimmed);
+
+        if ($parsed === false || $parsed->format('Y-m-d') !== $trimmed) {
+            return '';
+        }
+
+        return $trimmed;
     }
 }

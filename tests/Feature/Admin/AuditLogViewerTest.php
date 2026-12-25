@@ -130,4 +130,43 @@ class AuditLogViewerTest extends TestCase
             'description' => 'Updated staff profile',
         ]);
     }
+
+    public function test_invalid_date_filters_do_not_crash_audit_log_viewer(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $manager = User::factory()->create(['is_active' => true]);
+        $manager->assignRole(SystemRole::OperationalManager->value);
+
+        Activity::query()->delete();
+
+        AuditLogger::record(
+            logName: 'User',
+            event: 'updated',
+            description: 'Updated staff profile',
+            causer: $manager,
+        );
+        $log = Activity::query()->where('description', 'Updated staff profile')->firstOrFail();
+        Activity::query()->whereKey($log->id)->update(['created_at' => '2026-12-15 10:00:00']);
+
+        $this->actingAs($manager)
+            ->get('/admin/audit-logs?date_from=not-a-date&date_to=2026-99-99')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/audit-logs/Index')
+                ->has('logs.data', 1)
+                ->where('filters.date_from', '')
+                ->where('filters.date_to', '')
+            );
+
+        $this->actingAs($manager)
+            ->get('/admin/audit-logs?date_from=2026-02-31&date_to=2026-12-31')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/audit-logs/Index')
+                ->has('logs.data', 1)
+                ->where('filters.date_from', '')
+                ->where('filters.date_to', '2026-12-31')
+            );
+    }
 }
