@@ -142,30 +142,35 @@ class RoleController extends Controller
 
     public function destroy(Request $request, Role $role): RedirectResponse
     {
-        if ($role->is_system) {
-            throw ValidationException::withMessages([
-                'role' => 'System roles cannot be deleted.',
-            ]);
-        }
+        DB::transaction(function () use ($request, $role): void {
+            $lockedRole = Role::query()
+                ->whereKey($role->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        if ($role->users()->count() > 0) {
-            throw ValidationException::withMessages([
-                'role' => 'Cannot delete a custom role that is still assigned to staff accounts.',
-            ]);
-        }
+            if ($lockedRole->is_system) {
+                throw ValidationException::withMessages([
+                    'role' => 'System roles cannot be deleted.',
+                ]);
+            }
 
-        $deletedName = $role->name;
-        $previousPermissions = $role->permissions()->pluck('name')->sort()->values()->all();
+            if ($lockedRole->users()->exists()) {
+                throw ValidationException::withMessages([
+                    'role' => 'Cannot delete a custom role that is still assigned to staff accounts.',
+                ]);
+            }
 
-        DB::transaction(function () use ($request, $role, $deletedName, $previousPermissions): void {
-            $role->delete();
+            $deletedName = $lockedRole->name;
+            $previousPermissions = $lockedRole->permissions()->pluck('name')->sort()->values()->all();
+
+            $lockedRole->delete();
             app(PermissionRegistrar::class)->forgetCachedPermissions();
 
             AuditLogger::record(
                 logName: 'Role',
                 event: 'deleted',
                 description: "Deleted custom role {$deletedName}",
-                subject: $role,
+                subject: $lockedRole,
                 causer: $request->user(),
                 attributeChanges: [
                     'old' => [

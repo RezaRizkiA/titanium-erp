@@ -79,6 +79,18 @@ class UserController extends Controller
         $this->abortUnlessCanTouchSuperAdmin($request->user(), nextRole: $validated['role']);
 
         DB::transaction(function () use ($validated): void {
+            $targetRole = Role::query()
+                ->where('name', $validated['role'])
+                ->where('guard_name', 'web')
+                ->lockForUpdate()
+                ->first();
+
+            if ($targetRole === null) {
+                throw ValidationException::withMessages([
+                    'role' => 'The selected role is no longer available.',
+                ]);
+            }
+
             $user = new User([
                 'name' => $validated['name'],
                 'email' => $validated['email'],
@@ -91,7 +103,7 @@ class UserController extends Controller
             $user->email_verified_at = now();
             $user->save();
 
-            $user->syncRoles([$validated['role']]);
+            $user->syncRoles([$targetRole]);
         });
 
         return redirect()->route('admin.users.index')
@@ -104,38 +116,66 @@ class UserController extends Controller
 
         $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $user, nextRole: $validated['role']);
 
-        $previousRole = $user->getRoleNames()->first();
+        $previousRoleHint = $user->getRoleNames()->first();
 
-        if (
-            $user->is_active
-            && $previousRole === SystemRole::SuperAdmin->value
-            && $validated['role'] !== SystemRole::SuperAdmin->value
-            && $this->activeSuperAdminCount() <= 1
-        ) {
-            throw ValidationException::withMessages([
-                'role' => 'Cannot change role because at least one active Super Admin account must remain.',
-            ]);
-        }
+        DB::transaction(function () use ($request, $user, $validated, $previousRoleHint): void {
+            $roleNamesToLock = array_values(array_unique(array_filter([
+                $previousRoleHint,
+                $validated['role'],
+                SystemRole::SuperAdmin->value,
+            ])));
 
-        DB::transaction(function () use ($request, $user, $validated, $previousRole): void {
-            $user->update([
+            $lockedRoles = Role::query()
+                ->where('guard_name', 'web')
+                ->whereIn('name', $roleNamesToLock)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('name');
+
+            $targetRole = $lockedRoles->get($validated['role']);
+
+            if ($targetRole === null) {
+                throw ValidationException::withMessages([
+                    'role' => 'The selected role is no longer available.',
+                ]);
+            }
+
+            $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $lockedUser, nextRole: $validated['role']);
+
+            $currentRole = $lockedUser->getRoleNames()->first();
+
+            if (
+                $lockedUser->is_active
+                && $currentRole === SystemRole::SuperAdmin->value
+                && $validated['role'] !== SystemRole::SuperAdmin->value
+                && $this->activeSuperAdminCount() <= 1
+            ) {
+                throw ValidationException::withMessages([
+                    'role' => 'Cannot change role because at least one active Super Admin account must remain.',
+                ]);
+            }
+
+            $lockedUser->update([
                 'name' => $validated['name'],
                 'email' => $validated['email'],
                 'phone' => $validated['phone'] ?? null,
                 'position' => $validated['position'] ?? null,
             ]);
 
-            $user->syncRoles([$validated['role']]);
+            $lockedUser->syncRoles([$targetRole]);
 
-            if ($previousRole !== $validated['role']) {
+            if ($currentRole !== $validated['role']) {
                 AuditLogger::record(
                     logName: 'User',
                     event: 'role_changed',
-                    description: "Changed role for {$user->name} from ".($previousRole ?? 'None')." to {$validated['role']}",
-                    subject: $user,
+                    description: "Changed role for {$lockedUser->name} from ".($currentRole ?? 'None')." to {$validated['role']}",
+                    subject: $lockedUser,
                     causer: $request->user(),
                     attributeChanges: [
-                        'old' => ['role' => $previousRole],
+                        'old' => ['role' => $currentRole],
                         'attributes' => ['role' => $validated['role']],
                     ],
                 );
@@ -150,24 +190,38 @@ class UserController extends Controller
     {
         $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $user);
 
-        if ($user->is_active && $request->user()?->is($user)) {
-            throw ValidationException::withMessages([
-                'status' => 'You cannot deactivate your own account.',
-            ]);
-        }
+        $nextActiveState = DB::transaction(function () use ($request, $user): bool {
+            Role::query()
+                ->where('name', SystemRole::SuperAdmin->value)
+                ->where('guard_name', 'web')
+                ->lockForUpdate()
+                ->first();
 
-        if (
-            $user->is_active
-            && $user->hasRole(SystemRole::SuperAdmin->value)
-            && $this->activeSuperAdminCount() <= 1
-        ) {
-            throw ValidationException::withMessages([
-                'status' => 'Cannot deactivate the last active Super Admin account.',
-            ]);
-        }
+            $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
-        $nextActiveState = ! $user->is_active;
-        $user->update(['is_active' => $nextActiveState]);
+            $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $lockedUser);
+
+            if ($lockedUser->is_active && $request->user()?->is($lockedUser)) {
+                throw ValidationException::withMessages([
+                    'status' => 'You cannot deactivate your own account.',
+                ]);
+            }
+
+            if (
+                $lockedUser->is_active
+                && $lockedUser->hasRole(SystemRole::SuperAdmin->value)
+                && $this->activeSuperAdminCount() <= 1
+            ) {
+                throw ValidationException::withMessages([
+                    'status' => 'Cannot deactivate the last active Super Admin account.',
+                ]);
+            }
+
+            $nextState = ! $lockedUser->is_active;
+            $lockedUser->update(['is_active' => $nextState]);
+
+            return $nextState;
+        });
 
         return redirect()->route('admin.users.index')
             ->with('success', $nextActiveState ? 'Staff account activated.' : 'Staff account deactivated.');

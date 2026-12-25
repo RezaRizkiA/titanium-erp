@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
@@ -198,5 +199,35 @@ class RoleManagementTest extends TestCase
             'event' => 'deleted',
             'subject_id' => $customRole->id,
         ]);
+    }
+
+    public function test_custom_role_deletion_acquires_pessimistic_lock_before_checking_assignments(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $superAdmin = User::factory()->create(['is_active' => true]);
+        $superAdmin->assignRole(SystemRole::SuperAdmin->value);
+
+        $customRole = Role::create([
+            'name' => 'Temp Lock Test Role',
+            'guard_name' => 'web',
+            'is_system' => false,
+        ]);
+
+        $queries = [];
+        DB::listen(function ($query) use (&$queries): void {
+            $queries[] = strtolower($query->sql);
+        });
+
+        $this->actingAs($superAdmin)->delete(route('admin.roles.destroy', $customRole))
+            ->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertDatabaseMissing('roles', ['id' => $customRole->id]);
+
+        $hasRoleLock = collect($queries)->contains(
+            fn (string $sql): bool => str_contains($sql, 'for update') && str_contains($sql, '"roles"'),
+        );
+
+        $this->assertTrue($hasRoleLock, 'Expected RoleController::destroy() to acquire a FOR UPDATE lock on roles.');
     }
 }

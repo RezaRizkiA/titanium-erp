@@ -7,6 +7,7 @@ use App\Enums\SystemRole;
 use App\Models\User;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Activitylog\Models\Activity;
@@ -390,5 +391,75 @@ class UserManagementTest extends TestCase
         ]);
 
         $this->assertSame('direct.model@titanium-erp.test', $directUser->fresh()->email);
+    }
+
+    public function test_staff_mutations_acquire_pessimistic_locks_for_anti_lockout_and_role_assignment(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $superAdmin = User::factory()->create(['is_active' => true]);
+        $superAdmin->assignRole(SystemRole::SuperAdmin->value);
+
+        $secondSuperAdmin = User::factory()->create(['is_active' => true]);
+        $secondSuperAdmin->assignRole(SystemRole::SuperAdmin->value);
+
+        $salesStaff = User::factory()->create(['is_active' => true]);
+        $salesStaff->assignRole(SystemRole::Sales->value);
+
+        $queries = [];
+        DB::listen(function ($query) use (&$queries): void {
+            $queries[] = strtolower($query->sql);
+        });
+
+        // 1. store() locks roles row with FOR UPDATE
+        $queries = [];
+        $this->actingAs($superAdmin)->post(route('admin.users.store'), [
+            'name' => 'Locked Store Staff',
+            'email' => 'locked.store@titanium-erp.test',
+            'role' => SystemRole::Sales->value,
+            'password' => 'TempPass123!',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $storeRolesLockIndex = $this->findLockQueryIndex($queries, '"roles"');
+        $this->assertNotNull($storeRolesLockIndex, 'Expected store() to acquire a FOR UPDATE lock on roles.');
+
+        // 2. update() locks roles row(s) before users row with FOR UPDATE
+        $queries = [];
+        $this->actingAs($superAdmin)->put(route('admin.users.update', $secondSuperAdmin), [
+            'name' => $secondSuperAdmin->name,
+            'email' => $secondSuperAdmin->email,
+            'role' => SystemRole::Sales->value,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $updateRolesLockIndex = $this->findLockQueryIndex($queries, '"roles"');
+        $updateUsersLockIndex = $this->findLockQueryIndex($queries, '"users"');
+        $this->assertNotNull($updateRolesLockIndex, 'Expected update() to acquire a FOR UPDATE lock on roles.');
+        $this->assertNotNull($updateUsersLockIndex, 'Expected update() to acquire a FOR UPDATE lock on users.');
+        $this->assertLessThan($updateUsersLockIndex, $updateRolesLockIndex, 'Expected update() to lock roles before users.');
+
+        // 3. toggleStatus() locks roles row before users row with FOR UPDATE
+        $queries = [];
+        $this->actingAs($superAdmin)->patch(route('admin.users.toggle-status', $salesStaff))
+            ->assertRedirect()->assertSessionHasNoErrors();
+
+        $toggleRolesLockIndex = $this->findLockQueryIndex($queries, '"roles"');
+        $toggleUsersLockIndex = $this->findLockQueryIndex($queries, '"users"');
+        $this->assertNotNull($toggleRolesLockIndex, 'Expected toggleStatus() to acquire a FOR UPDATE lock on roles.');
+        $this->assertNotNull($toggleUsersLockIndex, 'Expected toggleStatus() to acquire a FOR UPDATE lock on users.');
+        $this->assertLessThan($toggleUsersLockIndex, $toggleRolesLockIndex, 'Expected toggleStatus() to lock roles before users.');
+    }
+
+    /**
+     * @param  list<string>  $queries
+     */
+    private function findLockQueryIndex(array $queries, string $table): ?int
+    {
+        foreach ($queries as $index => $sql) {
+            if (str_contains($sql, 'for update') && str_contains($sql, $table)) {
+                return $index;
+            }
+        }
+
+        return null;
     }
 }
