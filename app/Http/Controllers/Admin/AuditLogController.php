@@ -98,7 +98,7 @@ class AuditLogController extends Controller
 
         $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $trimmed);
 
-        if ($parsed === false || $parsed->format('Y-m-d') !== $trimmed) {
+        if ($parsed === false || $parsed->format('Y-m-d') !== $trimmed || (int) $parsed->format('Y') < 1) {
             return '';
         }
 

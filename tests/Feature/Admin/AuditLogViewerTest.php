@@ -168,5 +168,15 @@ class AuditLogViewerTest extends TestCase
                 ->where('filters.date_from', '')
                 ->where('filters.date_to', '2026-12-31')
             );
+
+        $this->actingAs($manager)
+            ->get('/admin/audit-logs?date_from=0000-01-01&date_to=0000-01-01')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/audit-logs/Index')
+                ->has('logs.data', 1)
+                ->where('filters.date_from', '')
+                ->where('filters.date_to', '')
+            );
     }
 }

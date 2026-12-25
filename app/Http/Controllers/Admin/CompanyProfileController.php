@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\UpdateCompanyProfileRequest;
 use App\Models\CompanyProfile;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -64,9 +65,9 @@ class CompanyProfileController extends Controller
             $data['logo_path'] = $newLogoPath;
 
             try {
-                $profile->update($data);
+                DB::transaction(fn () => $profile->update($data));
             } catch (Throwable $exception) {
-                Storage::disk('public')->delete($newLogoPath);
+                rescue(fn () => Storage::disk('public')->delete($newLogoPath), report: false);
 
                 throw $exception;
             }

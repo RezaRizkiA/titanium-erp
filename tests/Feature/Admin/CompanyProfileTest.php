@@ -135,6 +135,19 @@ class CompanyProfileTest extends TestCase
         $this->assertSame($firstLogoPath, CompanyProfile::current()->fresh()->logo_path);
         Storage::disk('public')->assertExists($firstLogoPath);
 
+        $invalidSvg = UploadedFile::fake()->createWithContent('malicious.svg', '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+
+        $this->actingAs($superAdmin)
+            ->postJson('/admin/company-profile', [
+                'name' => 'PT Titanium Jaya Distribusi',
+                'logo' => $invalidSvg,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('logo');
+
+        $this->assertSame($firstLogoPath, CompanyProfile::current()->fresh()->logo_path);
+        Storage::disk('public')->assertExists($firstLogoPath);
+
         $oversizedPng = UploadedFile::fake()->create('oversized.png', 2049, 'image/png');
 
         $this->actingAs($superAdmin)
@@ -237,6 +250,47 @@ class CompanyProfileTest extends TestCase
         $this->actingAs($superAdmin)
             ->post('/admin/company-profile', [
                 'name' => 'Should Fail Update',
+                'logo' => $candidateLogo,
+            ])
+            ->assertStatus(500);
+
+        $profile = CompanyProfile::current()->fresh();
+
+        $this->assertSame($existingLogoPath, $profile->logo_path);
+        $this->assertSame('PT Titanium Jaya Distribusi', $profile->name);
+        Storage::disk('public')->assertExists($existingLogoPath);
+        $this->assertSame([$existingLogoPath], Storage::disk('public')->files('company-logos'));
+    }
+
+    public function test_failed_post_update_audit_event_rolls_back_logo_path_and_cleans_up_new_logo(): void
+    {
+        Storage::fake('public');
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $superAdmin = User::factory()->create(['is_active' => true]);
+        $superAdmin->assignRole(SystemRole::SuperAdmin->value);
+
+        $existingLogoPath = 'company-logos/existing-logo.png';
+        Storage::disk('public')->put($existingLogoPath, 'existing-image-bytes');
+
+        CompanyProfile::current()->update([
+            'logo_path' => $existingLogoPath,
+        ]);
+
+        $shouldFail = true;
+        CompanyProfile::updated(function () use (&$shouldFail): void {
+            if ($shouldFail) {
+                $shouldFail = false;
+
+                throw new RuntimeException('Simulated post-update audit failure');
+            }
+        });
+
+        $candidateLogo = UploadedFile::fake()->image('post-update-orphan.png', 200, 200);
+
+        $this->actingAs($superAdmin)
+            ->post('/admin/company-profile', [
+                'name' => 'Should Roll Back Update',
                 'logo' => $candidateLogo,
             ])
             ->assertStatus(500);

@@ -244,7 +244,17 @@ class UserController extends Controller
         $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $user);
 
         DB::transaction(function () use ($request, $user): void {
-            $user->forceFill([
+            Role::query()
+                ->where('name', SystemRole::SuperAdmin->value)
+                ->where('guard_name', 'web')
+                ->lockForUpdate()
+                ->first();
+
+            $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $lockedUser);
+
+            $lockedUser->forceFill([
                 'password' => $request->validated('password'),
                 'must_change_password' => true,
             ])->save();
@@ -252,8 +262,8 @@ class UserController extends Controller
             AuditLogger::record(
                 logName: 'User',
                 event: 'temporary_password_reset',
-                description: "Reset temporary password for {$user->name}",
-                subject: $user,
+                description: "Reset temporary password for {$lockedUser->name}",
+                subject: $lockedUser,
                 causer: $request->user(),
             );
         });

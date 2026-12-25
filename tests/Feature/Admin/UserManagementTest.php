@@ -459,6 +459,18 @@ class UserManagementTest extends TestCase
         $this->assertNotNull($toggleRolesLockIndex, 'Expected toggleStatus() to acquire a FOR UPDATE lock on roles.');
         $this->assertNotNull($toggleUsersLockIndex, 'Expected toggleStatus() to acquire a FOR UPDATE lock on users.');
         $this->assertLessThan($toggleUsersLockIndex, $toggleRolesLockIndex, 'Expected toggleStatus() to lock roles before users.');
+
+        // 4. resetPassword() locks roles row before users row with FOR UPDATE
+        $queries = [];
+        $this->actingAs($superAdmin)->post(route('admin.users.reset-password', $salesStaff), [
+            'password' => 'ResetLockPass123!',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $resetRolesLockIndex = $this->findLockQueryIndex($queries, '"roles"');
+        $resetUsersLockIndex = $this->findLockQueryIndex($queries, '"users"');
+        $this->assertNotNull($resetRolesLockIndex, 'Expected resetPassword() to acquire a FOR UPDATE lock on roles.');
+        $this->assertNotNull($resetUsersLockIndex, 'Expected resetPassword() to acquire a FOR UPDATE lock on users.');
+        $this->assertLessThan($resetUsersLockIndex, $resetRolesLockIndex, 'Expected resetPassword() to lock roles before users.');
     }
 
     /**
