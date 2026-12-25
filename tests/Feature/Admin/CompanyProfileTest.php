@@ -10,6 +10,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
+use Mockery;
+use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
@@ -170,5 +172,80 @@ class CompanyProfileTest extends TestCase
 
         $this->assertNull(CompanyProfile::current()->fresh()->logo_path);
         Storage::disk('public')->assertMissing($secondLogoPath);
+    }
+
+    public function test_failed_logo_store_preserves_existing_logo_and_returns_validation_error(): void
+    {
+        Storage::fake('public');
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $superAdmin = User::factory()->create(['is_active' => true]);
+        $superAdmin->assignRole(SystemRole::SuperAdmin->value);
+
+        $existingLogoPath = 'company-logos/existing-logo.png';
+        $fakeDisk = Storage::disk('public');
+        $fakeDisk->put($existingLogoPath, 'existing-image-bytes');
+
+        CompanyProfile::current()->update([
+            'logo_path' => $existingLogoPath,
+        ]);
+
+        $failingDisk = Mockery::mock($fakeDisk)->makePartial();
+        $failingDisk->shouldReceive('putFileAs')->once()->andReturn(false);
+        Storage::set('public', $failingDisk);
+
+        $newLogo = UploadedFile::fake()->image('new-logo.png', 200, 200);
+
+        $this->actingAs($superAdmin)
+            ->postJson('/admin/company-profile', [
+                'name' => 'PT Titanium Jaya Distribusi',
+                'logo' => $newLogo,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('logo');
+
+        $this->assertSame($existingLogoPath, CompanyProfile::current()->fresh()->logo_path);
+        $fakeDisk->assertExists($existingLogoPath);
+    }
+
+    public function test_failed_database_update_cleans_up_newly_uploaded_logo_and_preserves_previous_logo(): void
+    {
+        Storage::fake('public');
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $superAdmin = User::factory()->create(['is_active' => true]);
+        $superAdmin->assignRole(SystemRole::SuperAdmin->value);
+
+        $existingLogoPath = 'company-logos/existing-logo.png';
+        Storage::disk('public')->put($existingLogoPath, 'existing-image-bytes');
+
+        CompanyProfile::current()->update([
+            'logo_path' => $existingLogoPath,
+        ]);
+
+        $shouldFail = true;
+        CompanyProfile::updating(function () use (&$shouldFail): void {
+            if ($shouldFail) {
+                $shouldFail = false;
+
+                throw new RuntimeException('Simulated DB update failure');
+            }
+        });
+
+        $candidateLogo = UploadedFile::fake()->image('orphan-candidate.png', 200, 200);
+
+        $this->actingAs($superAdmin)
+            ->post('/admin/company-profile', [
+                'name' => 'Should Fail Update',
+                'logo' => $candidateLogo,
+            ])
+            ->assertStatus(500);
+
+        $profile = CompanyProfile::current()->fresh();
+
+        $this->assertSame($existingLogoPath, $profile->logo_path);
+        $this->assertSame('PT Titanium Jaya Distribusi', $profile->name);
+        Storage::disk('public')->assertExists($existingLogoPath);
+        $this->assertSame([$existingLogoPath], Storage::disk('public')->files('company-logos'));
     }
 }

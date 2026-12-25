@@ -9,8 +9,10 @@ use App\Models\CompanyProfile;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class CompanyProfileController extends Controller
 {
@@ -52,9 +54,22 @@ class CompanyProfileController extends Controller
         if ($request->hasFile('logo')) {
             $previousLogoPath = $profile->logo_path;
             $newLogoPath = $request->file('logo')->store('company-logos', 'public');
+
+            if ($newLogoPath === false) {
+                throw ValidationException::withMessages([
+                    'logo' => 'Failed to upload company logo. Please try again.',
+                ]);
+            }
+
             $data['logo_path'] = $newLogoPath;
 
-            $profile->update($data);
+            try {
+                $profile->update($data);
+            } catch (Throwable $exception) {
+                Storage::disk('public')->delete($newLogoPath);
+
+                throw $exception;
+            }
 
             if ($previousLogoPath !== null && $previousLogoPath !== $newLogoPath) {
                 Storage::disk('public')->delete($previousLogoPath);
