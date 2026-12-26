@@ -19,6 +19,7 @@ class UomController extends Controller
         $status = trim((string) $request->query('status', ''));
 
         $uoms = Uom::query()
+            ->withCount('products')
             ->when($search !== '', function ($query) use ($search): void {
                 $needle = '%'.mb_strtolower($search).'%';
                 $query->where(function ($subQuery) use ($needle): void {

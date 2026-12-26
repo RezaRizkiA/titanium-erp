@@ -6,6 +6,7 @@ use Database\Factories\UomFactory;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 
@@ -45,6 +46,14 @@ class Uom extends Model
         return Attribute::make(
             set: fn (?string $value): ?string => $value !== null ? mb_strtoupper(trim($value)) : null,
         );
+    }
+
+    /**
+     * @return HasMany<Product, $this>
+     */
+    public function products(): HasMany
+    {
+        return $this->hasMany(Product::class);
     }
 
     public function getActivitylogOptions(): LogOptions

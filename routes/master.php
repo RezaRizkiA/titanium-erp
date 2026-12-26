@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Master\CategoryController;
+use App\Http\Controllers\Master\ProductController;
 use App\Http\Controllers\Master\UomController;
 use App\Http\Controllers\Master\WarehouseController;
 use Illuminate\Support\Facades\Route;
@@ -52,3 +53,19 @@ Route::put('/uoms/{uom}', [UomController::class, 'update'])
 Route::patch('/uoms/{uom}/toggle-status', [UomController::class, 'toggleStatus'])
     ->middleware('permission:uoms.update')
     ->name('uoms.toggle-status');
+
+Route::get('/products', [ProductController::class, 'index'])
+    ->middleware('permission:products.view')
+    ->name('products.index');
+
+Route::post('/products', [ProductController::class, 'store'])
+    ->middleware('permission:products.create')
+    ->name('products.store');
+
+Route::put('/products/{product}', [ProductController::class, 'update'])
+    ->middleware('permission:products.update')
+    ->name('products.update');
+
+Route::patch('/products/{product}/toggle-status', [ProductController::class, 'toggleStatus'])
+    ->middleware('permission:products.update')
+    ->name('products.toggle-status');
