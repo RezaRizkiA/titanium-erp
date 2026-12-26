@@ -3,9 +3,12 @@
 namespace App\Http\Requests\Admin;
 
 use App\Enums\SystemPermission;
+use App\Enums\SystemRole;
 use App\Models\User;
+use App\Models\Warehouse;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreUserRequest extends FormRequest
 {
@@ -28,13 +31,81 @@ class StoreUserRequest extends FormRequest
      */
     public function rules(): array
     {
-        return [
+        $requiresWarehouses = $this->requiresSpecificWarehouses();
+
+        $rules = [
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', Rule::unique(User::class, 'email')],
             'phone' => ['nullable', 'string', 'max:30'],
             'position' => ['nullable', 'string', 'max:100'],
             'role' => ['required', 'string', Rule::exists('roles', 'name')->where('guard_name', 'web')],
             'password' => ['required', 'string', 'min:8', 'max:255'],
+            'has_all_warehouse_access' => ['sometimes', 'boolean'],
+            'warehouse_ids' => $requiresWarehouses ? ['required', 'array', 'min:1'] : ['sometimes', 'nullable', 'array'],
         ];
+
+        if ($requiresWarehouses) {
+            $rules['warehouse_ids.*'] = ['integer', 'distinct', Rule::exists(Warehouse::class, 'id')];
+        }
+
+        return $rules;
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            if (! $this->requiresSpecificWarehouses()) {
+                return;
+            }
+
+            $rawIds = $this->input('warehouse_ids');
+            if (! is_array($rawIds) || $rawIds === []) {
+                return;
+            }
+
+            $ids = array_values(array_unique(array_map(
+                'intval',
+                array_filter($rawIds, static fn (mixed $id): bool => is_numeric($id)),
+            )));
+
+            if ($ids === []) {
+                return;
+            }
+
+            $warehouses = Warehouse::query()
+                ->whereIn('id', $ids)
+                ->get(['id', 'code', 'is_active'])
+                ->keyBy('id');
+
+            $actor = $this->user();
+
+            foreach ($ids as $id) {
+                $warehouse = $warehouses->get($id);
+
+                if ($warehouse !== null && ! $warehouse->is_active) {
+                    if ($actor !== null && ! $actor->canAccessWarehouse($id)) {
+                        continue;
+                    }
+
+                    $validator->errors()->add(
+                        'warehouse_ids',
+                        "Warehouse {$warehouse->code} is inactive and cannot be newly assigned.",
+                    );
+                }
+            }
+        });
+    }
+
+    private function requiresSpecificWarehouses(): bool
+    {
+        if ($this->input('role') === SystemRole::SuperAdmin->value) {
+            return false;
+        }
+
+        if (! $this->has('has_all_warehouse_access')) {
+            return false;
+        }
+
+        return filter_var($this->input('has_all_warehouse_access'), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === false;
     }
 }

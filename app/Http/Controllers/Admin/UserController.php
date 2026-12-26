@@ -9,6 +9,7 @@ use App\Http\Requests\Admin\StoreUserRequest;
 use App\Http\Requests\Admin\UpdateUserRequest;
 use App\Models\Role;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,9 +25,15 @@ class UserController extends Controller
         $search = trim((string) $request->query('search', ''));
         $role = trim((string) $request->query('role', ''));
         $status = trim((string) $request->query('status', ''));
+        $warehouse = trim((string) $request->query('warehouse', ''));
 
         $users = User::query()
-            ->with('roles')
+            ->with([
+                'roles',
+                'warehouses' => fn ($query) => $query
+                    ->select('warehouses.id', 'warehouses.code', 'warehouses.name', 'warehouses.is_active')
+                    ->orderBy('warehouses.code'),
+            ])
             ->when($search !== '', function ($query) use ($search): void {
                 $needle = '%'.mb_strtolower($search).'%';
                 $query->where(function ($subQuery) use ($needle): void {
@@ -39,6 +46,15 @@ class UserController extends Controller
             })
             ->when($status === 'active', fn ($query) => $query->where('is_active', true))
             ->when($status === 'inactive', fn ($query) => $query->where('is_active', false))
+            ->when($warehouse === 'all', function ($query): void {
+                $query->where(function ($subQuery): void {
+                    $subQuery->where('has_all_warehouse_access', true)
+                        ->orWhereHas('roles', fn ($roleQuery) => $roleQuery->where('name', SystemRole::SuperAdmin->value));
+                });
+            })
+            ->when($warehouse !== '' && ctype_digit($warehouse), function ($query) use ($warehouse): void {
+                $query->whereHas('warehouses', fn ($warehouseQuery) => $warehouseQuery->whereKey((int) $warehouse));
+            })
             ->orderBy('name')
             ->paginate(15)
             ->withQueryString()
@@ -50,6 +66,18 @@ class UserController extends Controller
                 'position' => $user->position,
                 'is_active' => $user->is_active,
                 'must_change_password' => $user->must_change_password,
+                'has_all_warehouse_access' => $user->hasAllWarehouseAccess(),
+                'warehouses' => $user->hasAllWarehouseAccess()
+                    ? []
+                    : $user->warehouses
+                        ->map(fn (Warehouse $assignedWarehouse): array => [
+                            'id' => $assignedWarehouse->id,
+                            'code' => $assignedWarehouse->code,
+                            'name' => $assignedWarehouse->name,
+                            'is_active' => $assignedWarehouse->is_active,
+                        ])
+                        ->values()
+                        ->all(),
                 'last_login_at' => $user->last_login_at?->toIso8601String(),
                 'role' => $user->roles->first()?->name,
             ]);
@@ -61,13 +89,28 @@ class UserController extends Controller
             ->values()
             ->all();
 
+        $warehouses = Warehouse::query()
+            ->accessibleBy($request->user())
+            ->orderBy('code')
+            ->get(['id', 'code', 'name', 'is_active'])
+            ->map(fn (Warehouse $item): array => [
+                'id' => $item->id,
+                'code' => $item->code,
+                'name' => $item->name,
+                'is_active' => $item->is_active,
+            ])
+            ->values()
+            ->all();
+
         return Inertia::render('admin/users/Index', [
             'users' => $users,
             'roles' => $roles,
+            'warehouses' => $warehouses,
             'filters' => [
                 'search' => $search,
                 'role' => $role,
                 'status' => $status,
+                'warehouse' => $warehouse,
             ],
         ]);
     }
@@ -78,7 +121,13 @@ class UserController extends Controller
 
         $this->abortUnlessCanTouchSuperAdmin($request->user(), nextRole: $validated['role']);
 
-        DB::transaction(function () use ($request, $validated): void {
+        $isSuperAdminRole = $validated['role'] === SystemRole::SuperAdmin->value;
+        $nextAllAccess = $isSuperAdminRole ? true : (bool) ($validated['has_all_warehouse_access'] ?? true);
+        $nextWarehouseIds = $nextAllAccess ? [] : $this->normalizeWarehouseIds($validated['warehouse_ids'] ?? []);
+
+        $this->abortUnlessCanManageWarehouseScope($request->user(), $nextAllAccess, $nextWarehouseIds);
+
+        DB::transaction(function () use ($request, $validated, $nextAllAccess, $nextWarehouseIds): void {
             $targetRole = Role::query()
                 ->where('name', $validated['role'])
                 ->where('guard_name', 'web')
@@ -99,11 +148,13 @@ class UserController extends Controller
                 'password' => $validated['password'],
                 'is_active' => true,
                 'must_change_password' => true,
+                'has_all_warehouse_access' => $nextAllAccess,
             ]);
             $user->email_verified_at = now();
             $user->save();
 
             $user->syncRoles([$targetRole]);
+            $user->warehouses()->sync($nextWarehouseIds);
 
             AuditLogger::record(
                 logName: 'User',
@@ -114,6 +165,23 @@ class UserController extends Controller
                 attributeChanges: [
                     'old' => [],
                     'attributes' => ['role' => $targetRole->name],
+                ],
+            );
+
+            $nextScopeSnapshot = [
+                'scope' => $nextAllAccess ? 'all' : 'specific',
+                'warehouses' => $nextAllAccess ? [] : $this->warehouseCodesForIds($nextWarehouseIds),
+            ];
+
+            AuditLogger::record(
+                logName: 'User',
+                event: 'warehouse_access_assigned',
+                description: "Assigned warehouse access ({$nextScopeSnapshot['scope']}) to {$user->name}",
+                subject: $user,
+                causer: $request->user(),
+                attributeChanges: [
+                    'old' => [],
+                    'attributes' => $nextScopeSnapshot,
                 ],
             );
         });
@@ -127,6 +195,25 @@ class UserController extends Controller
         $validated = $request->validated();
 
         $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $user, nextRole: $validated['role']);
+
+        $preOldAllAccess = $user->hasAllWarehouseAccess();
+        $preOldWarehouseIds = $preOldAllAccess
+            ? []
+            : $user->warehouses()
+                ->pluck('warehouses.id')
+                ->map(fn (mixed $id): int => (int) $id)
+                ->values()
+                ->all();
+        [$preNextAllAccess, $preNextWarehouseIds] = $this->resolveUpdatedWarehouseScope($validated, $preOldAllAccess, $preOldWarehouseIds);
+
+        $this->abortUnlessCanManageWarehouseScope(
+            $request->user(),
+            $preNextAllAccess,
+            $preNextWarehouseIds,
+            target: $user,
+            currentTargetAllAccess: $preOldAllAccess,
+            currentTargetWarehouseIds: $preOldWarehouseIds,
+        );
 
         $previousRoleHint = $user->getRoleNames()->first();
 
@@ -158,6 +245,31 @@ class UserController extends Controller
             $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $lockedUser, nextRole: $validated['role']);
 
             $currentRole = $lockedUser->getRoleNames()->first();
+            $oldWarehouses = $lockedUser->warehouses()
+                ->orderBy('warehouses.code')
+                ->get(['warehouses.id', 'warehouses.code']);
+            $oldAllAccess = $currentRole === SystemRole::SuperAdmin->value || (bool) $lockedUser->has_all_warehouse_access;
+            $oldWarehouseIds = $oldAllAccess
+                ? []
+                : $oldWarehouses
+                    ->pluck('id')
+                    ->map(fn (mixed $id): int => (int) $id)
+                    ->values()
+                    ->all();
+            $oldWarehouseCodes = $oldAllAccess
+                ? []
+                : $oldWarehouses->pluck('code')->values()->all();
+
+            [$nextAllAccess, $nextWarehouseIds] = $this->resolveUpdatedWarehouseScope($validated, $oldAllAccess, $oldWarehouseIds);
+
+            $this->abortUnlessCanManageWarehouseScope(
+                $request->user(),
+                $nextAllAccess,
+                $nextWarehouseIds,
+                target: $lockedUser,
+                currentTargetAllAccess: $oldAllAccess,
+                currentTargetWarehouseIds: $oldWarehouseIds,
+            );
 
             if (
                 $lockedUser->is_active
@@ -175,9 +287,11 @@ class UserController extends Controller
                 'email' => $validated['email'],
                 'phone' => $validated['phone'] ?? null,
                 'position' => $validated['position'] ?? null,
+                'has_all_warehouse_access' => $nextAllAccess,
             ]);
 
             $lockedUser->syncRoles([$targetRole]);
+            $lockedUser->warehouses()->sync($nextWarehouseIds);
 
             if ($currentRole !== $validated['role']) {
                 AuditLogger::record(
@@ -189,6 +303,29 @@ class UserController extends Controller
                     attributeChanges: [
                         'old' => ['role' => $currentRole],
                         'attributes' => ['role' => $validated['role']],
+                    ],
+                );
+            }
+
+            $oldScopeSnapshot = [
+                'scope' => $oldAllAccess ? 'all' : 'specific',
+                'warehouses' => $oldWarehouseCodes,
+            ];
+            $nextScopeSnapshot = [
+                'scope' => $nextAllAccess ? 'all' : 'specific',
+                'warehouses' => $nextAllAccess ? [] : $this->warehouseCodesForIds($nextWarehouseIds),
+            ];
+
+            if ($oldScopeSnapshot !== $nextScopeSnapshot) {
+                AuditLogger::record(
+                    logName: 'User',
+                    event: 'warehouse_access_updated',
+                    description: "Updated warehouse access for {$lockedUser->name}",
+                    subject: $lockedUser,
+                    causer: $request->user(),
+                    attributeChanges: [
+                        'old' => $oldScopeSnapshot,
+                        'attributes' => $nextScopeSnapshot,
                     ],
                 );
             }
@@ -282,6 +419,103 @@ class UserController extends Controller
             || ($target !== null && $target->hasRole(SystemRole::SuperAdmin->value));
 
         abort_if($touchesSuperAdmin, 403, 'Only Super Admin can manage Super Admin accounts.');
+    }
+
+    /**
+     * @param  list<int>  $nextWarehouseIds
+     * @param  list<int>|null  $currentTargetWarehouseIds
+     */
+    private function abortUnlessCanManageWarehouseScope(
+        ?User $actor,
+        bool $nextAllAccess,
+        array $nextWarehouseIds,
+        ?User $target = null,
+        ?bool $currentTargetAllAccess = null,
+        ?array $currentTargetWarehouseIds = null,
+    ): void {
+        if ($actor === null || $actor->hasAllWarehouseAccess()) {
+            return;
+        }
+
+        $allowedIds = $actor->accessibleWarehouseIds() ?? [];
+
+        if ($target !== null) {
+            $targetAllAccess = $currentTargetAllAccess ?? $target->hasAllWarehouseAccess();
+            abort_if($targetAllAccess, 403, 'Scoped administrators cannot modify staff with all-warehouses access.');
+
+            $targetIds = $currentTargetWarehouseIds
+                ?? $target->warehouses()
+                    ->pluck('warehouses.id')
+                    ->map(fn (mixed $id): int => (int) $id)
+                    ->all();
+
+            abort_if(
+                array_diff($targetIds, $allowedIds) !== [],
+                403,
+                'Scoped administrators cannot modify staff assigned outside their warehouse scope.',
+            );
+        }
+
+        abort_if($nextAllAccess, 403, 'Scoped administrators cannot grant all-warehouses access.');
+        abort_if(
+            array_diff($nextWarehouseIds, $allowedIds) !== [],
+            403,
+            'Scoped administrators cannot assign warehouses outside their own scope.',
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @param  list<int>  $oldWarehouseIds
+     * @return array{0: bool, 1: list<int>}
+     */
+    private function resolveUpdatedWarehouseScope(array $validated, bool $oldAllAccess, array $oldWarehouseIds): array
+    {
+        if ($validated['role'] === SystemRole::SuperAdmin->value) {
+            return [true, []];
+        }
+
+        if (array_key_exists('has_all_warehouse_access', $validated)) {
+            $nextAllAccess = (bool) $validated['has_all_warehouse_access'];
+
+            return [$nextAllAccess, $nextAllAccess ? [] : $this->normalizeWarehouseIds($validated['warehouse_ids'] ?? [])];
+        }
+
+        if (array_key_exists('warehouse_ids', $validated)) {
+            return [$oldAllAccess, $oldAllAccess ? [] : $this->normalizeWarehouseIds($validated['warehouse_ids'] ?? [])];
+        }
+
+        return [$oldAllAccess, $oldAllAccess ? [] : $oldWarehouseIds];
+    }
+
+    /**
+     * @param  array<int, mixed>  $ids
+     * @return list<int>
+     */
+    private function normalizeWarehouseIds(array $ids): array
+    {
+        return array_values(array_unique(array_map(
+            'intval',
+            array_filter($ids, static fn (mixed $id): bool => is_numeric($id)),
+        )));
+    }
+
+    /**
+     * @param  list<int>  $ids
+     * @return list<string>
+     */
+    private function warehouseCodesForIds(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        return Warehouse::query()
+            ->whereIn('id', $ids)
+            ->orderBy('code')
+            ->pluck('code')
+            ->values()
+            ->all();
     }
 
     private function activeSuperAdminCount(): int

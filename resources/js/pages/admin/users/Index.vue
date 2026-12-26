@@ -3,6 +3,7 @@ import InputError from '@/components/InputError.vue';
 import TablePagination from '@/components/TablePagination.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -13,6 +14,13 @@ import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import { Check, Copy, KeyRound, Pencil, Plus, RefreshCw, Search, UserCheck, UserX } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
+interface WarehouseOption {
+    id: number;
+    code: string;
+    name: string;
+    is_active: boolean;
+}
+
 interface StaffRow {
     id: number;
     name: string;
@@ -21,6 +29,8 @@ interface StaffRow {
     position: string | null;
     is_active: boolean;
     must_change_password: boolean;
+    has_all_warehouse_access: boolean;
+    warehouses: WarehouseOption[];
     last_login_at: string | null;
     role: string | null;
 }
@@ -29,11 +39,13 @@ interface Filters {
     search: string;
     role: string;
     status: string;
+    warehouse: string;
 }
 
 const props = defineProps<{
     users: PaginatedData<StaffRow>;
     roles: string[];
+    warehouses: WarehouseOption[];
     filters: Filters;
 }>();
 
@@ -48,12 +60,20 @@ const page = usePage<SharedData>();
 const { can } = usePermission();
 
 const currentUserId = computed(() => page.props.auth.user?.id ?? null);
+const actorWarehouseScope = computed(
+    () =>
+        page.props.auth.warehouse_scope ?? {
+            has_all_access: false,
+            warehouse_ids: [],
+        },
+);
 const flashSuccess = computed(() => page.props.flash?.success ?? null);
 const flashError = computed(() => page.props.flash?.error ?? null);
 
 const search = ref(props.filters.search);
 const roleFilter = ref(props.filters.role);
 const statusFilter = ref(props.filters.status);
+const warehouseFilter = ref(props.filters.warehouse ?? '');
 
 watch(
     () => props.filters,
@@ -61,6 +81,7 @@ watch(
         search.value = nextFilters.search;
         roleFilter.value = nextFilters.role;
         statusFilter.value = nextFilters.status;
+        warehouseFilter.value = nextFilters.warehouse ?? '';
     },
 );
 const statusActionError = ref<string | null>(null);
@@ -78,6 +99,8 @@ const createForm = useForm({
     position: '',
     role: props.roles[0] ?? '',
     password: '',
+    has_all_warehouse_access: true as boolean,
+    warehouse_ids: [] as number[],
 });
 
 const editForm = useForm({
@@ -86,7 +109,105 @@ const editForm = useForm({
     phone: '',
     position: '',
     role: '',
+    has_all_warehouse_access: true as boolean,
+    warehouse_ids: [] as number[],
 });
+
+const createWarehouseOptions = computed<WarehouseOption[]>(() => props.warehouses.filter((warehouse) => warehouse.is_active));
+
+const editWarehouseOptions = computed<WarehouseOption[]>(() => {
+    const map = new Map<number, WarehouseOption>();
+
+    for (const warehouse of props.warehouses) {
+        if (warehouse.is_active) {
+            map.set(warehouse.id, warehouse);
+        }
+    }
+
+    for (const assigned of selectedStaff.value?.warehouses ?? []) {
+        if (!assigned.is_active && !map.has(assigned.id)) {
+            map.set(assigned.id, assigned);
+        }
+    }
+
+    return Array.from(map.values()).sort((left, right) => left.code.localeCompare(right.code));
+});
+
+const isCreateSuperAdminRole = computed(() => createForm.role === 'Super Admin');
+const isEditSuperAdminRole = computed(() => editForm.role === 'Super Admin');
+
+watch(
+    () => createForm.role,
+    (nextRole) => {
+        if (nextRole === 'Super Admin') {
+            createForm.has_all_warehouse_access = true;
+            createForm.warehouse_ids = [];
+        } else if (!actorWarehouseScope.value.has_all_access) {
+            createForm.has_all_warehouse_access = false;
+        }
+    },
+);
+
+watch(
+    () => editForm.role,
+    (nextRole) => {
+        if (nextRole === 'Super Admin') {
+            editForm.has_all_warehouse_access = true;
+            editForm.warehouse_ids = [];
+        } else if (!actorWarehouseScope.value.has_all_access) {
+            editForm.has_all_warehouse_access = false;
+        }
+    },
+);
+
+const setWarehouseScopeMode = (mode: 'create' | 'edit', hasAllAccess: boolean): void => {
+    const targetForm = mode === 'create' ? createForm : editForm;
+    const isSuperAdmin = mode === 'create' ? isCreateSuperAdminRole.value : isEditSuperAdminRole.value;
+
+    if (isSuperAdmin) {
+        targetForm.has_all_warehouse_access = true;
+        targetForm.warehouse_ids = [];
+
+        return;
+    }
+
+    if (hasAllAccess && !actorWarehouseScope.value.has_all_access) {
+        return;
+    }
+
+    targetForm.has_all_warehouse_access = hasAllAccess;
+
+    if (hasAllAccess) {
+        targetForm.warehouse_ids = [];
+    }
+};
+
+const toggleWarehouse = (mode: 'create' | 'edit', warehouseId: number, checked: boolean): void => {
+    const targetForm = mode === 'create' ? createForm : editForm;
+    const current = new Set(targetForm.warehouse_ids);
+
+    if (checked) {
+        current.add(warehouseId);
+    } else {
+        current.delete(warehouseId);
+    }
+
+    targetForm.warehouse_ids = Array.from(current);
+};
+
+const firstWarehouseError = (errors: Record<string, string | undefined>): string | undefined => {
+    if (errors.warehouse_ids) {
+        return errors.warehouse_ids;
+    }
+
+    if (errors.has_all_warehouse_access) {
+        return errors.has_all_warehouse_access;
+    }
+
+    const nestedKey = Object.keys(errors).find((key) => key.startsWith('warehouse_ids.'));
+
+    return nestedKey ? errors[nestedKey] : undefined;
+};
 
 const resetForm = useForm({
     password: '',
@@ -135,6 +256,7 @@ const applyFilters = (): void => {
         {
             search: search.value || undefined,
             role: roleFilter.value || undefined,
+            warehouse: warehouseFilter.value || undefined,
             status: statusFilter.value || undefined,
         },
         {
@@ -147,6 +269,7 @@ const applyFilters = (): void => {
 const resetFilters = (): void => {
     search.value = '';
     roleFilter.value = '';
+    warehouseFilter.value = '';
     statusFilter.value = '';
     applyFilters();
 };
@@ -154,7 +277,21 @@ const resetFilters = (): void => {
 const openCreateDialog = (): void => {
     createForm.reset();
     createForm.clearErrors();
-    createForm.role = props.roles[0] ?? '';
+
+    const defaultRole = actorWarehouseScope.value.has_all_access
+        ? (props.roles[0] ?? '')
+        : (props.roles.find((role) => role !== 'Super Admin') ?? props.roles[0] ?? '');
+
+    createForm.role = defaultRole;
+
+    if (defaultRole === 'Super Admin' || actorWarehouseScope.value.has_all_access) {
+        createForm.has_all_warehouse_access = true;
+        createForm.warehouse_ids = [];
+    } else {
+        createForm.has_all_warehouse_access = false;
+        createForm.warehouse_ids = createWarehouseOptions.value.length === 1 ? [createWarehouseOptions.value[0].id] : [];
+    }
+
     copiedTarget.value = null;
     isCreateOpen.value = true;
 };
@@ -178,6 +315,8 @@ const openEditDialog = (staff: StaffRow): void => {
     editForm.phone = staff.phone ?? '';
     editForm.position = staff.position ?? '';
     editForm.role = staff.role ?? '';
+    editForm.has_all_warehouse_access = staff.role === 'Super Admin' ? true : staff.has_all_warehouse_access;
+    editForm.warehouse_ids = editForm.has_all_warehouse_access ? [] : staff.warehouses.map((warehouse) => warehouse.id);
     isEditOpen.value = true;
 };
 
@@ -282,10 +421,10 @@ const formatLastLogin = (value: string | null): string => {
             <Card>
                 <CardHeader class="pb-4">
                     <CardTitle class="text-base">Filters</CardTitle>
-                    <CardDescription>Search by name or email, or narrow by role and account status.</CardDescription>
+                    <CardDescription>Search by name or email, or narrow by role, warehouse access, and account status.</CardDescription>
                 </CardHeader>
                 <CardContent>
-                    <form class="grid gap-3 md:grid-cols-[1fr_200px_180px_auto]" @submit.prevent="applyFilters">
+                    <form class="grid gap-3 lg:grid-cols-[1fr_180px_210px_150px_auto]" @submit.prevent="applyFilters">
                         <div class="relative">
                             <Search class="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                             <Input v-model="search" class="pl-9" placeholder="Search name or email..." />
@@ -297,6 +436,17 @@ const formatLastLogin = (value: string | null): string => {
                         >
                             <option value="">All Roles</option>
                             <option v-for="role in roles" :key="role" :value="role">{{ role }}</option>
+                        </select>
+
+                        <select
+                            v-model="warehouseFilter"
+                            class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        >
+                            <option value="">All Staff</option>
+                            <option value="all">All Warehouses</option>
+                            <option v-for="warehouse in warehouses" :key="warehouse.id" :value="String(warehouse.id)">
+                                {{ warehouse.code }} — {{ warehouse.name }}{{ !warehouse.is_active ? ' (Inactive)' : '' }}
+                            </option>
                         </select>
 
                         <select
@@ -325,6 +475,7 @@ const formatLastLogin = (value: string | null): string => {
                                     <th class="px-4 py-3">Staff</th>
                                     <th class="px-4 py-3">Contact &amp; Position</th>
                                     <th class="px-4 py-3">Role</th>
+                                    <th class="px-4 py-3">Warehouse Access</th>
                                     <th class="px-4 py-3">Status</th>
                                     <th class="px-4 py-3">Last Login</th>
                                     <th v-if="can('users.update')" class="px-4 py-3 text-right">Actions</th>
@@ -332,7 +483,7 @@ const formatLastLogin = (value: string | null): string => {
                             </thead>
                             <tbody class="divide-y">
                                 <tr v-if="users.data.length === 0">
-                                    <td :colspan="can('users.update') ? 6 : 5" class="px-4 py-10 text-center text-muted-foreground">
+                                    <td :colspan="can('users.update') ? 7 : 6" class="px-4 py-10 text-center text-muted-foreground">
                                         No staff members match the selected filters.
                                     </td>
                                 </tr>
@@ -351,6 +502,37 @@ const formatLastLogin = (value: string | null): string => {
                                         >
                                             {{ staff.role || 'Unassigned' }}
                                         </span>
+                                    </td>
+                                    <td class="px-4 py-3">
+                                        <span
+                                            v-if="staff.has_all_warehouse_access || staff.role === 'Super Admin'"
+                                            class="inline-flex rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                                        >
+                                            All Warehouses
+                                        </span>
+                                        <div
+                                            v-else-if="staff.warehouses.length > 0"
+                                            class="flex flex-wrap items-center gap-1"
+                                            :title="staff.warehouses.map((wh) => `${wh.code} (${wh.name})`).join(', ')"
+                                        >
+                                            <span
+                                                :class="[
+                                                    'inline-flex rounded-md border px-2 py-0.5 font-mono text-xs font-medium',
+                                                    staff.warehouses[0].is_active
+                                                        ? 'bg-muted text-foreground'
+                                                        : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300',
+                                                ]"
+                                            >
+                                                {{ staff.warehouses[0].code }}{{ !staff.warehouses[0].is_active ? ' (Inactive)' : '' }}
+                                            </span>
+                                            <span
+                                                v-if="staff.warehouses.length > 1"
+                                                class="inline-flex rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground"
+                                            >
+                                                +{{ staff.warehouses.length - 1 }}
+                                            </span>
+                                        </div>
+                                        <span v-else class="text-xs text-muted-foreground">None</span>
                                     </td>
                                     <td class="px-4 py-3">
                                         <div class="flex flex-wrap items-center gap-1.5">
@@ -407,10 +589,10 @@ const formatLastLogin = (value: string | null): string => {
         </div>
 
         <Dialog v-model:open="isCreateOpen">
-            <DialogContent class="sm:max-w-lg">
+            <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-lg">
                 <DialogHeader>
                     <DialogTitle>Add Staff Member</DialogTitle>
-                    <DialogDescription>Create an internal staff account with a temporary password.</DialogDescription>
+                    <DialogDescription>Create an internal staff account with a temporary password and warehouse scope.</DialogDescription>
                 </DialogHeader>
 
                 <form class="space-y-4" @submit.prevent="submitCreate">
@@ -453,6 +635,64 @@ const formatLastLogin = (value: string | null): string => {
                         <InputError :message="createForm.errors.role" />
                     </div>
 
+                    <div class="space-y-3 rounded-lg border p-3.5">
+                        <div class="space-y-1">
+                            <Label>Warehouse Scope</Label>
+                            <p v-if="isCreateSuperAdminRole" class="text-xs text-muted-foreground">
+                                Super Admin accounts always have access to all warehouses.
+                            </p>
+                            <p v-else-if="!actorWarehouseScope.has_all_access" class="text-xs text-muted-foreground">
+                                Your account is limited to specific warehouses. You can only assign warehouses within your scope.
+                            </p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                :variant="createForm.has_all_warehouse_access ? 'default' : 'outline'"
+                                :disabled="isCreateSuperAdminRole || !actorWarehouseScope.has_all_access"
+                                @click="setWarehouseScopeMode('create', true)"
+                            >
+                                All Warehouses
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                :variant="!createForm.has_all_warehouse_access ? 'default' : 'outline'"
+                                :disabled="isCreateSuperAdminRole"
+                                @click="setWarehouseScopeMode('create', false)"
+                            >
+                                Specific Warehouses
+                            </Button>
+                        </div>
+
+                        <div v-if="!createForm.has_all_warehouse_access && !isCreateSuperAdminRole" class="space-y-2">
+                            <div v-if="createWarehouseOptions.length === 0" class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+                                No active warehouses are available for assignment.
+                            </div>
+                            <div v-else class="max-h-44 space-y-2 overflow-y-auto rounded-md border p-2.5">
+                                <label
+                                    v-for="warehouse in createWarehouseOptions"
+                                    :key="warehouse.id"
+                                    class="flex cursor-pointer items-start gap-2.5 text-sm"
+                                >
+                                    <Checkbox
+                                        :checked="createForm.warehouse_ids.includes(warehouse.id)"
+                                        class="mt-0.5"
+                                        @update:checked="(checked: boolean) => toggleWarehouse('create', warehouse.id, checked)"
+                                    />
+                                    <div class="leading-tight">
+                                        <div class="font-mono text-xs font-medium">{{ warehouse.code }}</div>
+                                        <div class="text-xs text-muted-foreground">{{ warehouse.name }}</div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <InputError :message="firstWarehouseError(createForm.errors)" />
+                    </div>
+
                     <div class="grid gap-2">
                         <Label for="create-password">Temporary Password</Label>
                         <div class="flex gap-2">
@@ -487,10 +727,10 @@ const formatLastLogin = (value: string | null): string => {
         </Dialog>
 
         <Dialog v-model:open="isEditOpen">
-            <DialogContent class="sm:max-w-lg">
+            <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-lg">
                 <DialogHeader>
                     <DialogTitle>Edit Staff Member</DialogTitle>
-                    <DialogDescription>Update profile details and assigned role for {{ selectedStaff?.name }}.</DialogDescription>
+                    <DialogDescription>Update profile details, assigned role, and warehouse scope for {{ selectedStaff?.name }}.</DialogDescription>
                 </DialogHeader>
 
                 <form class="space-y-4" @submit.prevent="submitEdit">
@@ -531,6 +771,72 @@ const formatLastLogin = (value: string | null): string => {
                             <option v-for="role in roles" :key="role" :value="role">{{ role }}</option>
                         </select>
                         <InputError :message="editForm.errors.role" />
+                    </div>
+
+                    <div class="space-y-3 rounded-lg border p-3.5">
+                        <div class="space-y-1">
+                            <Label>Warehouse Scope</Label>
+                            <p v-if="isEditSuperAdminRole" class="text-xs text-muted-foreground">
+                                Super Admin accounts always have access to all warehouses.
+                            </p>
+                            <p v-else-if="!actorWarehouseScope.has_all_access" class="text-xs text-muted-foreground">
+                                Your account is limited to specific warehouses. You can only assign warehouses within your scope.
+                            </p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                :variant="editForm.has_all_warehouse_access ? 'default' : 'outline'"
+                                :disabled="isEditSuperAdminRole || !actorWarehouseScope.has_all_access"
+                                @click="setWarehouseScopeMode('edit', true)"
+                            >
+                                All Warehouses
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                :variant="!editForm.has_all_warehouse_access ? 'default' : 'outline'"
+                                :disabled="isEditSuperAdminRole"
+                                @click="setWarehouseScopeMode('edit', false)"
+                            >
+                                Specific Warehouses
+                            </Button>
+                        </div>
+
+                        <div v-if="!editForm.has_all_warehouse_access && !isEditSuperAdminRole" class="space-y-2">
+                            <div v-if="editWarehouseOptions.length === 0" class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+                                No warehouses are available for assignment.
+                            </div>
+                            <div v-else class="max-h-44 space-y-2 overflow-y-auto rounded-md border p-2.5">
+                                <label
+                                    v-for="warehouse in editWarehouseOptions"
+                                    :key="warehouse.id"
+                                    class="flex cursor-pointer items-start gap-2.5 text-sm"
+                                >
+                                    <Checkbox
+                                        :checked="editForm.warehouse_ids.includes(warehouse.id)"
+                                        class="mt-0.5"
+                                        @update:checked="(checked: boolean) => toggleWarehouse('edit', warehouse.id, checked)"
+                                    />
+                                    <div class="leading-tight">
+                                        <div class="flex items-center gap-1.5 font-mono text-xs font-medium">
+                                            <span>{{ warehouse.code }}</span>
+                                            <span
+                                                v-if="!warehouse.is_active"
+                                                class="rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                            >
+                                                (Inactive)
+                                            </span>
+                                        </div>
+                                        <div class="text-xs text-muted-foreground">{{ warehouse.name }}</div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <InputError :message="firstWarehouseError(editForm.errors)" />
                     </div>
 
                     <DialogFooter>
