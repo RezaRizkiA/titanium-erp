@@ -6,7 +6,21 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, Sid
 import { usePermission } from '@/composables/usePermission';
 import { type NavItem } from '@/types';
 import { Link } from '@inertiajs/vue3';
-import { BookOpen, Building2, Folder, LayoutGrid, ScrollText, ShieldCheck, Users } from 'lucide-vue-next';
+import {
+    BookOpen,
+    Briefcase,
+    Building2,
+    Folder,
+    LayoutGrid,
+    Package,
+    Scale,
+    ScrollText,
+    ShieldCheck,
+    Tags,
+    Truck,
+    Users,
+    Warehouse,
+} from 'lucide-vue-next';
 import { computed } from 'vue';
 import AppLogo from './AppLogo.vue';
 
@@ -19,6 +33,60 @@ const mainNavItems: NavItem[] = [
         icon: LayoutGrid,
     },
 ];
+
+const masterNavItems = computed<NavItem[]>(() => {
+    const items: NavItem[] = [];
+
+    if (can('warehouses.view')) {
+        items.push({
+            title: 'Warehouses',
+            href: '/master/warehouses',
+            icon: Warehouse,
+        });
+    }
+
+    if (can('categories.view')) {
+        items.push({
+            title: 'Categories',
+            href: '/master/categories',
+            icon: Tags,
+        });
+    }
+
+    if (can('uoms.view')) {
+        items.push({
+            title: 'Units of Measure',
+            href: '/master/uoms',
+            icon: Scale,
+        });
+    }
+
+    if (can('products.view')) {
+        items.push({
+            title: 'Products',
+            href: '/master/products',
+            icon: Package,
+        });
+    }
+
+    if (can('suppliers.view')) {
+        items.push({
+            title: 'Suppliers',
+            href: '/master/suppliers',
+            icon: Truck,
+        });
+    }
+
+    if (can('customers.view')) {
+        items.push({
+            title: 'Customers',
+            href: '/master/customers',
+            icon: Briefcase,
+        });
+    }
+
+    return items;
+});
 
 const adminNavItems = computed<NavItem[]>(() => {
     const items: NavItem[] = [];
@@ -88,6 +156,7 @@ const footerNavItems: NavItem[] = [
 
         <SidebarContent>
             <NavMain title="Platform" :items="mainNavItems" />
+            <NavMain v-if="masterNavItems.length > 0" title="Master Data" :items="masterNavItems" />
             <NavMain v-if="adminNavItems.length > 0" title="Administration" :items="adminNavItems" />
         </SidebarContent>
 

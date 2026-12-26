@@ -364,15 +364,7 @@ const toggleStatus = (supplier: SupplierRow): void => {
 
                     <div class="space-y-2">
                         <Label for="create-supplier-terms">Payment Terms (Days, 0 = COD)</Label>
-                        <Input
-                            id="create-supplier-terms"
-                            v-model="createForm.payment_terms_days"
-                            type="number"
-                            step="1"
-                            min="0"
-                            max="365"
-                            required
-                        />
+                        <Input id="create-supplier-terms" v-model="createForm.payment_terms_days" type="number" step="1" min="0" max="365" required />
                         <InputError :message="createForm.errors.payment_terms_days" />
                     </div>
 
@@ -458,15 +450,7 @@ const toggleStatus = (supplier: SupplierRow): void => {
 
                     <div class="space-y-2">
                         <Label for="edit-supplier-terms">Payment Terms (Days, 0 = COD)</Label>
-                        <Input
-                            id="edit-supplier-terms"
-                            v-model="editForm.payment_terms_days"
-                            type="number"
-                            step="1"
-                            min="0"
-                            max="365"
-                            required
-                        />
+                        <Input id="edit-supplier-terms" v-model="editForm.payment_terms_days" type="number" step="1" min="0" max="365" required />
                         <InputError :message="editForm.errors.payment_terms_days" />
                     </div>
 

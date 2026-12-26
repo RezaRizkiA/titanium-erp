@@ -112,5 +112,7 @@ class DatabaseSeeder extends Seeder
 
             $user->syncRoles([$account['role']->value]);
         }
+
+        $this->call(MasterDataSeeder::class);
     }
 }

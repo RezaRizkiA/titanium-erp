@@ -21,7 +21,7 @@ Build **strictly one module at a time** (PRD Spec $\rightarrow$ Implementation P
 2. **Module 2 — Master Data & Catalog**
    - **Spec (Approved):** `docs/specs/2026-12-27-module-2-master-data-design.md`
    - **Plan (Ready):** `docs/plans/2026-12-27-module-2-master-data.md`
-   - **Status:** Spec Approved & Plan Ready (`0/7` tasks completed).  
+   - **Status:** Completed (`7/7` tasks completed & verified).  
    Warehouses (+ staff-to-warehouse scoping), Categories, Units of Measure (UoM), Products (SKU, reference prices, min stock), Suppliers, and Customers (credit limits & payment terms).
 3. **Module 3 — Inventory & Immutable Stock Ledger** *(Pending)*  
    Per-warehouse stock balances, Inter-Warehouse Stock Transfers, Stock Opname adjustments, and append-only Stock Card (`stock_movements`).

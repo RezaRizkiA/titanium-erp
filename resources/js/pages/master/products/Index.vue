@@ -385,13 +385,7 @@ const toggleStatus = (product: ProductRow): void => {
                         </table>
                     </div>
 
-                    <TablePagination
-                        :links="products.links"
-                        :from="products.from"
-                        :to="products.to"
-                        :total="products.total"
-                        item-label="products"
-                    />
+                    <TablePagination :links="products.links" :from="products.from" :to="products.to" :total="products.total" item-label="products" />
                 </CardContent>
             </Card>
         </div>
@@ -468,14 +462,7 @@ const toggleStatus = (product: ProductRow): void => {
 
                         <div class="space-y-2">
                             <Label for="create-product-selling-price">Ref. Selling Price ({{ currencyCode }})</Label>
-                            <Input
-                                id="create-product-selling-price"
-                                v-model="createForm.selling_price"
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                required
-                            />
+                            <Input id="create-product-selling-price" v-model="createForm.selling_price" type="number" step="0.01" min="0" required />
                             <InputError :message="createForm.errors.selling_price" />
                         </div>
 
@@ -571,27 +558,13 @@ const toggleStatus = (product: ProductRow): void => {
                     <div class="grid gap-4 sm:grid-cols-3">
                         <div class="space-y-2">
                             <Label for="edit-product-purchase-price">Ref. Purchase Price ({{ currencyCode }})</Label>
-                            <Input
-                                id="edit-product-purchase-price"
-                                v-model="editForm.purchase_price"
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                required
-                            />
+                            <Input id="edit-product-purchase-price" v-model="editForm.purchase_price" type="number" step="0.01" min="0" required />
                             <InputError :message="editForm.errors.purchase_price" />
                         </div>
 
                         <div class="space-y-2">
                             <Label for="edit-product-selling-price">Ref. Selling Price ({{ currencyCode }})</Label>
-                            <Input
-                                id="edit-product-selling-price"
-                                v-model="editForm.selling_price"
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                required
-                            />
+                            <Input id="edit-product-selling-price" v-model="editForm.selling_price" type="number" step="0.01" min="0" required />
                             <InputError :message="editForm.errors.selling_price" />
                         </div>
 

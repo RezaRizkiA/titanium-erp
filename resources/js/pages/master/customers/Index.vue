@@ -404,14 +404,7 @@ const toggleStatus = (customer: CustomerRow): void => {
                     <div v-if="canManageCredit" class="grid gap-4 rounded-md border bg-muted/30 p-3 sm:grid-cols-2">
                         <div class="space-y-2">
                             <Label for="create-customer-terms">Payment Terms (Days, 0 = COD)</Label>
-                            <Input
-                                id="create-customer-terms"
-                                v-model="createForm.payment_terms_days"
-                                type="number"
-                                step="1"
-                                min="0"
-                                max="365"
-                            />
+                            <Input id="create-customer-terms" v-model="createForm.payment_terms_days" type="number" step="1" min="0" max="365" />
                             <InputError :message="createForm.errors.payment_terms_days" />
                         </div>
 
@@ -555,15 +548,7 @@ const toggleStatus = (customer: CustomerRow): void => {
 
                     <div class="space-y-2">
                         <Label for="credit-payment-terms">Payment Terms (Days, 0 = COD)</Label>
-                        <Input
-                            id="credit-payment-terms"
-                            v-model="creditForm.payment_terms_days"
-                            type="number"
-                            step="1"
-                            min="0"
-                            max="365"
-                            required
-                        />
+                        <Input id="credit-payment-terms" v-model="creditForm.payment_terms_days" type="number" step="1" min="0" max="365" required />
                         <InputError :message="creditForm.errors.payment_terms_days" />
                     </div>
 
