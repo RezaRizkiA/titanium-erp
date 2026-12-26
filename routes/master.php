@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\Master\CategoryController;
+use App\Http\Controllers\Master\CustomerController;
 use App\Http\Controllers\Master\ProductController;
+use App\Http\Controllers\Master\SupplierController;
 use App\Http\Controllers\Master\UomController;
 use App\Http\Controllers\Master\WarehouseController;
 use Illuminate\Support\Facades\Route;
@@ -69,3 +71,39 @@ Route::put('/products/{product}', [ProductController::class, 'update'])
 Route::patch('/products/{product}/toggle-status', [ProductController::class, 'toggleStatus'])
     ->middleware('permission:products.update')
     ->name('products.toggle-status');
+
+Route::get('/suppliers', [SupplierController::class, 'index'])
+    ->middleware('permission:suppliers.view')
+    ->name('suppliers.index');
+
+Route::post('/suppliers', [SupplierController::class, 'store'])
+    ->middleware('permission:suppliers.create')
+    ->name('suppliers.store');
+
+Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])
+    ->middleware('permission:suppliers.update')
+    ->name('suppliers.update');
+
+Route::patch('/suppliers/{supplier}/toggle-status', [SupplierController::class, 'toggleStatus'])
+    ->middleware('permission:suppliers.update')
+    ->name('suppliers.toggle-status');
+
+Route::get('/customers', [CustomerController::class, 'index'])
+    ->middleware('permission:customers.view')
+    ->name('customers.index');
+
+Route::post('/customers', [CustomerController::class, 'store'])
+    ->middleware('permission:customers.create')
+    ->name('customers.store');
+
+Route::put('/customers/{customer}', [CustomerController::class, 'update'])
+    ->middleware('permission:customers.update')
+    ->name('customers.update');
+
+Route::patch('/customers/{customer}/toggle-status', [CustomerController::class, 'toggleStatus'])
+    ->middleware('permission:customers.update')
+    ->name('customers.toggle-status');
+
+Route::patch('/customers/{customer}/credit-terms', [CustomerController::class, 'updateCreditTerms'])
+    ->middleware('permission:customers.manage-credit')
+    ->name('customers.update-credit-terms');

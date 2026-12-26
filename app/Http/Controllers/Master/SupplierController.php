@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Http\Controllers\Master;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Master\StoreSupplierRequest;
+use App\Http\Requests\Master\UpdateSupplierRequest;
+use App\Models\Supplier;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class SupplierController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $search = trim((string) $request->query('search', ''));
+        $status = trim((string) $request->query('status', ''));
+
+        $suppliers = Supplier::query()
+            ->when($search !== '', function ($query) use ($search): void {
+                $needle = '%'.mb_strtolower($search).'%';
+                $query->where(function ($subQuery) use ($needle): void {
+                    $subQuery->whereRaw('LOWER(code) LIKE ?', [$needle])
+                        ->orWhereRaw('LOWER(name) LIKE ?', [$needle])
+                        ->orWhereRaw("LOWER(COALESCE(contact_person, '')) LIKE ?", [$needle])
+                        ->orWhereRaw("LOWER(COALESCE(email, '')) LIKE ?", [$needle]);
+                });
+            })
+            ->when($status === 'active', fn ($query) => $query->where('is_active', true))
+            ->when($status === 'inactive', fn ($query) => $query->where('is_active', false))
+            ->orderBy('code')
+            ->paginate(15)
+            ->withQueryString()
+            ->through(fn (Supplier $supplier): array => [
+                'id' => $supplier->id,
+                'code' => $supplier->code,
+                'name' => $supplier->name,
+                'contact_person' => $supplier->contact_person,
+                'email' => $supplier->email,
+                'phone' => $supplier->phone,
+                'address' => $supplier->address,
+                'tax_id' => $supplier->tax_id,
+                'payment_terms_days' => $supplier->payment_terms_days,
+                'notes' => $supplier->notes,
+                'is_active' => $supplier->is_active,
+            ]);
+
+        return Inertia::render('master/suppliers/Index', [
+            'suppliers' => $suppliers,
+            'filters' => [
+                'search' => $search,
+                'status' => $status,
+            ],
+        ]);
+    }
+
+    public function store(StoreSupplierRequest $request): RedirectResponse
+    {
+        Supplier::query()->create($request->validated());
+
+        return redirect()->route('master.suppliers.index')
+            ->with('success', 'Supplier created successfully.');
+    }
+
+    public function update(UpdateSupplierRequest $request, Supplier $supplier): RedirectResponse
+    {
+        $supplier->update($request->validated());
+
+        return redirect()->route('master.suppliers.index')
+            ->with('success', 'Supplier updated successfully.');
+    }
+
+    public function toggleStatus(Supplier $supplier): RedirectResponse
+    {
+        $nextState = ! $supplier->is_active;
+        $supplier->update(['is_active' => $nextState]);
+
+        return redirect()->route('master.suppliers.index')
+            ->with('success', $nextState ? 'Supplier activated.' : 'Supplier deactivated.');
+    }
+}
