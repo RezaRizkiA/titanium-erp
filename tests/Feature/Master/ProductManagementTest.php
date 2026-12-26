@@ -504,4 +504,73 @@ class ProductManagementTest extends TestCase
                 ->assertForbidden();
         }
     }
+
+    public function test_invalid_decimal_precision_and_out_of_range_foreign_keys_return_422(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $purchasing = User::factory()->create(['is_active' => true]);
+        $purchasing->assignRole(SystemRole::Purchasing->value);
+
+        $category = Category::factory()->create(['is_active' => true]);
+        $uom = Uom::factory()->create(['is_active' => true]);
+        $product = Product::factory()->create([
+            'category_id' => $category->id,
+            'uom_id' => $uom->id,
+        ]);
+
+        // >2 decimals / scientific notation rejected on store and update
+        $this->actingAs($purchasing)
+            ->postJson('/master/products', [
+                'sku' => 'SKU-DEC-01',
+                'name' => 'Bad Decimal Product',
+                'category_id' => $category->id,
+                'uom_id' => $uom->id,
+                'purchase_price' => '100.555',
+                'selling_price' => '1e5',
+                'min_stock' => 1,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['purchase_price', 'selling_price']);
+
+        $this->actingAs($purchasing)
+            ->putJson("/master/products/{$product->id}", [
+                'sku' => $product->sku,
+                'name' => $product->name,
+                'category_id' => $category->id,
+                'uom_id' => $uom->id,
+                'purchase_price' => '100.555',
+                'selling_price' => '200.999',
+                'min_stock' => 1,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['purchase_price', 'selling_price']);
+
+        // Out-of-range bigint FK IDs return 422 instead of PostgreSQL 22003 500
+        $this->actingAs($purchasing)
+            ->postJson('/master/products', [
+                'sku' => 'SKU-OVF-01',
+                'name' => 'Overflow FK Product',
+                'category_id' => '99999999999999999999',
+                'uom_id' => '99999999999999999999',
+                'purchase_price' => '1000.00',
+                'selling_price' => '1500.00',
+                'min_stock' => 1,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['category_id', 'uom_id']);
+
+        $this->actingAs($purchasing)
+            ->putJson("/master/products/{$product->id}", [
+                'sku' => $product->sku,
+                'name' => $product->name,
+                'category_id' => '99999999999999999999',
+                'uom_id' => '99999999999999999999',
+                'purchase_price' => '1000.00',
+                'selling_price' => '1500.00',
+                'min_stock' => 1,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['category_id', 'uom_id']);
+    }
 }

@@ -60,10 +60,11 @@ class UpdateProductRequest extends FormRequest
             ],
             'name' => ['required', 'string', 'max:200'],
             'category_id' => [
+                'bail',
                 'required',
                 'integer',
                 function (string $attribute, mixed $value, Closure $fail) use ($product): void {
-                    if (! is_numeric($value)) {
+                    if (filter_var($value, FILTER_VALIDATE_INT) === false) {
                         return;
                     }
 
@@ -80,10 +81,11 @@ class UpdateProductRequest extends FormRequest
                 },
             ],
             'uom_id' => [
+                'bail',
                 'required',
                 'integer',
                 function (string $attribute, mixed $value, Closure $fail) use ($product): void {
-                    if (! is_numeric($value)) {
+                    if (filter_var($value, FILTER_VALIDATE_INT) === false) {
                         return;
                     }
 
@@ -99,8 +101,8 @@ class UpdateProductRequest extends FormRequest
                     }
                 },
             ],
-            'purchase_price' => ['required', 'numeric', 'min:0', 'max:9999999999999.99'],
-            'selling_price' => ['required', 'numeric', 'min:0', 'max:9999999999999.99'],
+            'purchase_price' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
+            'selling_price' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
             'min_stock' => ['required', 'integer', 'min:0', 'max:2147483647'],
             'description' => ['nullable', 'string', 'max:1000'],
         ];

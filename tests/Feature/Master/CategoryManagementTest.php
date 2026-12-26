@@ -6,7 +6,9 @@ use App\Enums\SystemRole;
 use App\Models\Category;
 use App\Models\User;
 use Database\Seeders\RoleAndPermissionSeeder;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
@@ -290,5 +292,23 @@ class CategoryManagementTest extends TestCase
                 ->has('categories.data', 15)
                 ->where('categories.total', 15)
             );
+    }
+
+    public function test_database_enforces_case_insensitive_unique_category_name(): void
+    {
+        Category::factory()->create([
+            'code' => 'CAT-DB-1',
+            'name' => 'Electrical & Cables',
+        ]);
+
+        $this->expectException(QueryException::class);
+
+        DB::table('categories')->insert([
+            'code' => 'CAT-DB-2',
+            'name' => 'electrical & cables',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 }

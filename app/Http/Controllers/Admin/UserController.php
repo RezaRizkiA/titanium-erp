@@ -338,6 +338,7 @@ class UserController extends Controller
     public function toggleStatus(Request $request, User $user): RedirectResponse
     {
         $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $user);
+        $this->abortUnlessCanManageWarehouseScope($request->user(), false, [], target: $user, validateNextScope: false);
 
         $nextActiveState = DB::transaction(function () use ($request, $user): bool {
             Role::query()
@@ -349,6 +350,7 @@ class UserController extends Controller
             $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
             $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $lockedUser);
+            $this->abortUnlessCanManageWarehouseScope($request->user(), false, [], target: $lockedUser, validateNextScope: false);
 
             if ($lockedUser->is_active && $request->user()?->is($lockedUser)) {
                 throw ValidationException::withMessages([
@@ -379,6 +381,7 @@ class UserController extends Controller
     public function resetPassword(ResetTemporaryPasswordRequest $request, User $user): RedirectResponse
     {
         $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $user);
+        $this->abortUnlessCanManageWarehouseScope($request->user(), false, [], target: $user, validateNextScope: false);
 
         DB::transaction(function () use ($request, $user): void {
             Role::query()
@@ -390,6 +393,7 @@ class UserController extends Controller
             $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
             $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $lockedUser);
+            $this->abortUnlessCanManageWarehouseScope($request->user(), false, [], target: $lockedUser, validateNextScope: false);
 
             $lockedUser->forceFill([
                 'password' => $request->validated('password'),
@@ -432,6 +436,7 @@ class UserController extends Controller
         ?User $target = null,
         ?bool $currentTargetAllAccess = null,
         ?array $currentTargetWarehouseIds = null,
+        bool $validateNextScope = true,
     ): void {
         if ($actor === null || $actor->hasAllWarehouseAccess()) {
             return;
@@ -454,6 +459,10 @@ class UserController extends Controller
                 403,
                 'Scoped administrators cannot modify staff assigned outside their warehouse scope.',
             );
+        }
+
+        if (! $validateNextScope) {
+            return;
         }
 
         abort_if($nextAllAccess, 403, 'Scoped administrators cannot grant all-warehouses access.');

@@ -297,6 +297,33 @@ class CustomerManagementTest extends TestCase
             ])
             ->assertStatus(422)
             ->assertJsonValidationErrors(['payment_terms_days']);
+
+        // Sub-cent / >2 decimal precision or scientific notation must fail 422 (prevents PostgreSQL rounding 0.004 -> 0.00)
+        $this->actingAs($finance)
+            ->patchJson("/master/customers/{$customer->id}/credit-terms", [
+                'payment_terms_days' => 30,
+                'credit_limit' => '0.004',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['credit_limit']);
+
+        $this->actingAs($finance)
+            ->patchJson("/master/customers/{$customer->id}/credit-terms", [
+                'payment_terms_days' => 30,
+                'credit_limit' => '1e5',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['credit_limit']);
+
+        $this->actingAs($manager)
+            ->postJson('/master/customers', [
+                'code' => 'CUST-BAD-DEC',
+                'name' => 'Bad Decimal Combo',
+                'payment_terms_days' => 30,
+                'credit_limit' => '0.004',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['credit_limit']);
     }
 
     public function test_rbac_search_status_pagination_and_no_delete_for_customers(): void

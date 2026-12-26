@@ -478,6 +478,109 @@ class UserWarehouseScopingTest extends TestCase
         $this->assertSame('Updated Jakarta Staff', $jktTarget->fresh()->name);
     }
 
+    public function test_scoped_delegated_admin_cannot_toggle_status_or_reset_password_outside_own_scope(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $whJkt = Warehouse::factory()->create(['code' => 'WH-JKT-01', 'is_active' => true]);
+        $whSby = Warehouse::factory()->create(['code' => 'WH-SBY-01', 'is_active' => true]);
+
+        $scopedAdmin = User::factory()->create([
+            'is_active' => true,
+            'has_all_warehouse_access' => false,
+        ]);
+        $scopedAdmin->assignRole(SystemRole::OperationalManager->value);
+        $scopedAdmin->givePermissionTo([
+            SystemPermission::UsersView->value,
+            SystemPermission::UsersUpdate->value,
+        ]);
+        $scopedAdmin->warehouses()->sync([$whJkt->id]);
+
+        $allAccessTarget = User::factory()->create(['is_active' => true, 'has_all_warehouse_access' => true]);
+        $allAccessTarget->assignRole(SystemRole::Sales->value);
+
+        $sbyTarget = User::factory()->create(['is_active' => true, 'has_all_warehouse_access' => false]);
+        $sbyTarget->assignRole(SystemRole::Warehouse->value);
+        $sbyTarget->warehouses()->sync([$whSby->id]);
+
+        $mixedTarget = User::factory()->create(['is_active' => true, 'has_all_warehouse_access' => false]);
+        $mixedTarget->assignRole(SystemRole::Warehouse->value);
+        $mixedTarget->warehouses()->sync([$whJkt->id, $whSby->id]);
+
+        $jktTarget = User::factory()->create([
+            'is_active' => true,
+            'must_change_password' => false,
+            'has_all_warehouse_access' => false,
+        ]);
+        $jktTarget->assignRole(SystemRole::Warehouse->value);
+        $jktTarget->warehouses()->sync([$whJkt->id]);
+
+        foreach ([$allAccessTarget, $sbyTarget, $mixedTarget] as $outOfScope) {
+            $this->actingAs($scopedAdmin)
+                ->patchJson(route('admin.users.toggle-status', $outOfScope))
+                ->assertForbidden();
+            $this->assertTrue($outOfScope->fresh()->is_active);
+
+            $this->actingAs($scopedAdmin)
+                ->postJson(route('admin.users.reset-password', $outOfScope), [
+                    'password' => 'Takeover123!',
+                    'password_confirmation' => 'Takeover123!',
+                ])
+                ->assertForbidden();
+            $this->assertFalse($outOfScope->fresh()->must_change_password);
+        }
+
+        // Allowed for target strictly within WH-JKT-01
+        $this->actingAs($scopedAdmin)
+            ->patch(route('admin.users.toggle-status', $jktTarget))
+            ->assertRedirect(route('admin.users.index'))
+            ->assertSessionHasNoErrors();
+        $this->assertFalse($jktTarget->fresh()->is_active);
+
+        $this->actingAs($scopedAdmin)
+            ->post(route('admin.users.reset-password', $jktTarget), [
+                'password' => 'NewTemp123!',
+                'password_confirmation' => 'NewTemp123!',
+            ])
+            ->assertRedirect(route('admin.users.index'))
+            ->assertSessionHasNoErrors();
+        $this->assertTrue($jktTarget->fresh()->must_change_password);
+    }
+
+    public function test_out_of_range_warehouse_id_returns_422_instead_of_500(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $superAdmin = User::factory()->create(['is_active' => true]);
+        $superAdmin->assignRole(SystemRole::SuperAdmin->value);
+
+        $this->actingAs($superAdmin)
+            ->postJson(route('admin.users.store'), [
+                'name' => 'Overflow WH Staff',
+                'email' => 'overflow.wh@titanium-erp.test',
+                'role' => SystemRole::Warehouse->value,
+                'password' => 'TempPass123!',
+                'has_all_warehouse_access' => false,
+                'warehouse_ids' => ['99999999999999999999'],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['warehouse_ids.0']);
+
+        $staff = User::factory()->create(['is_active' => true, 'has_all_warehouse_access' => true]);
+        $staff->assignRole(SystemRole::Warehouse->value);
+
+        $this->actingAs($superAdmin)
+            ->putJson(route('admin.users.update', $staff), [
+                'name' => $staff->name,
+                'email' => $staff->email,
+                'role' => SystemRole::Warehouse->value,
+                'has_all_warehouse_access' => false,
+                'warehouse_ids' => ['99999999999999999999'],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['warehouse_ids.0']);
+    }
+
     public function test_index_warehouse_filter_supports_all_warehouses_and_explicit_warehouse_id(): void
     {
         $this->seed(RoleAndPermissionSeeder::class);

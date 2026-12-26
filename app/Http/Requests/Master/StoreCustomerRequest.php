@@ -66,7 +66,7 @@ class StoreCustomerRequest extends FormRequest
 
         if ($this->user()?->can(SystemPermission::CustomersManageCredit->value)) {
             $rules['payment_terms_days'] = ['sometimes', 'nullable', 'integer', 'min:0', 'max:365'];
-            $rules['credit_limit'] = ['sometimes', 'nullable', 'numeric', 'min:0', 'max:9999999999999.99'];
+            $rules['credit_limit'] = ['sometimes', 'nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'];
         }
 
         return $rules;

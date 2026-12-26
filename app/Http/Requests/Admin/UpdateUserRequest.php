@@ -47,7 +47,7 @@ class UpdateUserRequest extends FormRequest
         ];
 
         if ($requiresWarehouses) {
-            $rules['warehouse_ids.*'] = ['integer', 'distinct', Rule::exists(Warehouse::class, 'id')];
+            $rules['warehouse_ids.*'] = ['bail', 'integer', 'distinct', Rule::exists(Warehouse::class, 'id')];
         }
 
         return $rules;
@@ -70,7 +70,7 @@ class UpdateUserRequest extends FormRequest
 
             $ids = array_values(array_unique(array_map(
                 'intval',
-                array_filter($rawIds, static fn (mixed $id): bool => is_numeric($id)),
+                array_filter($rawIds, static fn (mixed $id): bool => filter_var($id, FILTER_VALIDATE_INT) !== false),
             )));
 
             if ($ids === []) {
