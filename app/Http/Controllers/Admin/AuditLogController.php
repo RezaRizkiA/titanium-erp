@@ -13,7 +13,18 @@ use Spatie\Activitylog\Models\Activity;
 class AuditLogController extends Controller
 {
     /** @var list<string> */
-    private const CATEGORIES = ['User', 'Role', 'CompanyProfile', 'Auth'];
+    private const CATEGORIES = [
+        'User',
+        'Role',
+        'CompanyProfile',
+        'Auth',
+        'Warehouse',
+        'Category',
+        'Uom',
+        'Product',
+        'Supplier',
+        'Customer',
+    ];
 
     public function index(Request $request): Response
     {

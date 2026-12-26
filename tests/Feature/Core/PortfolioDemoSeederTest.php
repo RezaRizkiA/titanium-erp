@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Core;
 
+use App\Enums\SystemPermission;
 use App\Enums\SystemRole;
 use App\Models\CompanyProfile;
 use App\Models\Role;
@@ -37,7 +38,7 @@ class PortfolioDemoSeederTest extends TestCase
         $this->assertNotEmpty($company->address);
 
         $this->assertSame(6, Role::query()->count());
-        $this->assertSame(8, Permission::query()->count());
+        $this->assertSame(count(SystemPermission::cases()), Permission::query()->count());
         $this->assertSame(8, User::query()->count());
 
         $expectedAccounts = [

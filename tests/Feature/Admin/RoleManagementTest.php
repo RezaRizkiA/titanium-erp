@@ -170,6 +170,9 @@ class RoleManagementTest extends TestCase
             'subject_id' => $customRole->id,
         ]);
 
+        $initialSalesPermissions = $salesRole->permissions->pluck('name')->sort()->values()->all();
+        $this->assertNotEmpty($initialSalesPermissions);
+
         $this->actingAs($superAdmin)->put(route('admin.roles.update', $salesRole), [
             'name' => SystemRole::Sales->value,
             'permissions' => [SystemPermission::CompanyProfileView->value],
@@ -184,7 +187,7 @@ class RoleManagementTest extends TestCase
             ->firstOrFail();
 
         $changes = $syncedLog->attribute_changes?->toArray() ?? [];
-        $this->assertSame([], $changes['old']['permissions'] ?? null);
+        $this->assertSame($initialSalesPermissions, $changes['old']['permissions'] ?? null);
         $this->assertSame(
             [SystemPermission::CompanyProfileView->value],
             $changes['attributes']['permissions'] ?? null,
