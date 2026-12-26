@@ -61,6 +61,7 @@ class HandleInertiaRequests extends Middleware
                     'position' => $user->position,
                     'is_active' => $user->is_active,
                     'must_change_password' => $user->must_change_password,
+                    'has_all_warehouse_access' => $user->hasAllWarehouseAccess(),
                     'last_login_at' => $user->last_login_at?->toISOString(),
                     'email_verified_at' => $user->email_verified_at?->toISOString(),
                     'created_at' => $user->created_at?->toISOString(),
@@ -69,6 +70,13 @@ class HandleInertiaRequests extends Middleware
                 'roles' => $user ? $user->getRoleNames()->values()->all() : [],
                 'permissions' => $user ? $user->getAllPermissions()->pluck('name')->values()->all() : [],
                 'is_super_admin' => $user ? $user->hasRole(SystemRole::SuperAdmin->value) : false,
+                'warehouse_scope' => $user ? [
+                    'has_all_access' => $user->hasAllWarehouseAccess(),
+                    'warehouse_ids' => $user->hasAllWarehouseAccess() ? [] : ($user->accessibleWarehouseIds() ?? []),
+                ] : [
+                    'has_all_access' => false,
+                    'warehouse_ids' => [],
+                ],
             ],
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),

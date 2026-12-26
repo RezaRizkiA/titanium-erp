@@ -1,11 +1,17 @@
 import type { PageProps } from '@inertiajs/core';
 import type { LucideIcon } from 'lucide-vue-next';
 
+export interface WarehouseScope {
+    has_all_access: boolean;
+    warehouse_ids: number[];
+}
+
 export interface Auth {
     user: User | null;
     roles: string[];
     permissions: string[];
     is_super_admin: boolean;
+    warehouse_scope: WarehouseScope;
 }
 
 export interface CompanyBranding {
@@ -52,6 +58,7 @@ export interface User {
     position: string | null;
     is_active: boolean;
     must_change_password: boolean;
+    has_all_warehouse_access: boolean;
     last_login_at: string | null;
     avatar?: string;
     email_verified_at: string | null;

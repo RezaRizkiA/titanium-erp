@@ -19,6 +19,11 @@ return Application::configure(basePath: dirname(__DIR__))
                 ->prefix('admin')
                 ->name('admin.')
                 ->group(base_path('routes/admin.php'));
+
+            Route::middleware(['web', 'auth'])
+                ->prefix('master')
+                ->name('master.')
+                ->group(base_path('routes/master.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware) {
