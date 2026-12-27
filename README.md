@@ -32,7 +32,7 @@ Titanium ERP is designed as a **Single-Company Internal ERP** (non-SaaS): all op
 | :--- | :--- | :---: | :--- |
 | **Module 1** | Core Foundation, RBAC, Company Profile & Forensic Audit Log | Completed & Verified | [PRD Spec](docs/specs/2026-12-22-module-1-core-foundation-design.md) |
 | **Module 2** | Master Data & Catalog (Warehouses, Categories, UoM, Products, Suppliers, Customers) | Completed & Verified | [PRD Spec](docs/specs/2026-12-27-module-2-master-data-design.md) |
-| **Module 3** | Inventory & Immutable Stock Ledger (Balances, Transfers, Opname, Stock Card) | Spec Approved & Plan Ready | [PRD Spec](docs/specs/2026-12-27-module-3-inventory-design.md) |
+| **Module 3** | Inventory & Immutable Stock Ledger (Balances, Transfers, Opname, Stock Card) | Completed & Verified | [PRD Spec](docs/specs/2026-12-27-module-3-inventory-design.md) |
 | **Module 4** | Procurement / Procure-to-Pay (PO → Approval → Goods Receipt → 3-Way Matching Invoice & AP) | Spec Approved & Plan Ready | [PRD Spec](docs/specs/2026-12-27-module-4-procurement-design.md) |
 | **Module 5** | Sales / Order-to-Cash & Executive Dashboard (SO → Delivery Order → Invoice & AR) | Planned | — |
 
@@ -73,7 +73,7 @@ Titanium ERP is designed as a **Single-Company Internal ERP** (non-SaaS): all op
 - **100% read-only** — zero update or delete routes or UI actions, even for `Super Admin`.
 - Automatically captures HTTP `ip_address` and `user_agent` into `properties` (safely skipped in non-test CLI/seeder runs).
 - Explicitly strips `password` and `remember_token` from both `attribute_changes` and `properties`.
-- Filters by actor, category (`User`, `Role`, `CompanyProfile`, `Auth`, `Warehouse`, `Category`, `Uom`, `Product`, `Supplier`, `Customer`), event, and PostgreSQL-safe strict `Y-m-d` date range (rejects invalid dates and year `0000`), with a **View Details** dialog displaying request context and structured Old vs New diffs.
+- Filters by actor, category (`User`, `Role`, `CompanyProfile`, `Auth`, `Warehouse`, `Category`, `Uom`, `Product`, `Supplier`, `Customer`, `StockTransfer`, `StockOpname`), event, and PostgreSQL-safe strict `Y-m-d` date range (rejects invalid dates and year `0000`), with a **View Details** dialog displaying request context and structured Old vs New diffs.
 - Unauthenticated blocked inactive login attempts are recorded with `causer: null` (never attributed to the target account prior to password verification).
 
 ---
@@ -103,7 +103,34 @@ Titanium ERP is designed as a **Single-Company Internal ERP** (non-SaaS): all op
 
 ---
 
-#### Default System Role Matrix (Modules 1 & 2 — 27 Permissions)
+### Module 3 — Inventory & Immutable Stock Ledger
+
+#### 1. Dual-Table Immutable Stock Ledger & Moving Average Engine
+- Single transactional entry point `StockLedgerService` (`record()`, `recordMany()`, `calculateWeightedAverage()`) mutates `inventory_stocks` (`qty_on_hand`, `average_cost` `decimal(15,2)`) and appends immutable `stock_movements` (never updated or deleted).
+- Deterministic deadlock-free row locking (`insertOrIgnore` + `SELECT ... FOR UPDATE` sorted by `(warehouse_id ASC, product_id ASC)`), PostgreSQL `CHECK (qty_on_hand >= 0)` and `CHECK (average_cost >= 0)` anti-negative guards (`422`), and integer-cents `bcmath` half-up rounding.
+- Atomic sequential document numbering via `DocumentNumberGenerator` and row-locked `document_sequences` (`TRF-YYYYMMDD-XXXX`, `OPN-YYYYMMDD-XXXX`).
+
+#### 2. Stock Balances Matrix & Valuation KPIs (`/inventory/stocks`)
+- Warehouse-scoped `CROSS JOIN` + `LEFT JOIN` matrix surfacing every active SKU per accessible warehouse (including uninitialized `0`-qty `Out of Stock` and `Low Stock` items against `min_stock`).
+- Live KPI cards (`Total SKUs`, `Total Units`, `Total Valuation (IDR)`, `Low Stock`, `Out of Stock`), filters (`search`, `warehouse_id`, `category_id`, `stock_status`), and 15/page pagination.
+
+#### 3. Read-Only Immutable Stock Card Viewer (`/inventory/stock-movements`)
+- 100% read-only ledger viewer (zero edit/delete routes) scoped to `accessibleWarehouseIds()`, showing `qty_before`, `quantity_delta`, `qty_after`, `unit_cost`, `average_cost_after`, actor, and permission-gated deep-links to source Stock Transfers and Stock Opnames.
+- Filterable by `search`, `warehouse_id`, `product_id`, `movement_type`, and PostgreSQL-safe strict `Y-m-d` date ranges.
+
+#### 4. 2-Step In-Transit Inter-Warehouse Stock Transfers (`/inventory/transfers`)
+- Lifecycle: `Draft` → `Shipped (In-Transit)` → `Received`, plus `Cancel Draft` and Manager-only **`Cancel In-Transit`** (`stock-transfers.cancel-in-transit`, mandatory `cancellation_reason`).
+- Shipping locks source stock and logs `transfer_out` at source `average_cost`; receiving posts `transfer_in` at shipped `unit_cost` and recalculates destination weighted Moving Average Cost; Manager `Cancel In-Transit` returns stock via `transfer_cancel_in` at the original shipped cost.
+- Enforces source/destination warehouse scoping and records `StockTransfer` forensic audit events.
+
+#### 5. Maker-Checker Stock Opnames & Opening Stock (`/inventory/stock-opnames`)
+- Supports `Opening Stock` (initial balance + unit cost) and `Periodic Count` (physical count vs system snapshot) across `Draft` → `Pending Approval` → `Approved` / `Rejected` (plus `Cancel Draft`).
+- **3-Layer Opening Stock Guard** (`OpeningStockEligibility`): blocks Opening Stock for any `(warehouse, product)` with prior stock movements, existing `qty_on_hand > 0`, or another open (`draft`/`pending_approval`) Opening Stock document.
+- **Stale Count Guard:** rejects approval (`422`) if live `qty_on_hand` changed between submission and approval, preventing silent overwrites from concurrent transfers or adjustments.
+
+---
+
+#### Default System Role Matrix (Modules 1–3 — 37 Permissions)
 
 | Resource | Super Admin | Operational Manager | Purchasing | Warehouse | Sales | Finance |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -117,6 +144,10 @@ Titanium ERP is designed as a **Single-Company Internal ERP** (non-SaaS): all op
 | **Products** | All | `view`, `create`, `update` | `view`, `create`, `update` | `view` | `view` | `view` |
 | **Suppliers** | All | `view`, `create`, `update` | `view`, `create`, `update` | `view` | — | `view` |
 | **Customers** | All | `view`, `create`, `update`, `manage-credit` | — | `view` | `view`, `create`, `update` | `view`, `manage-credit` |
+| **Inventory Stocks** | All | `view` | `view` | `view` | `view` | `view` |
+| **Stock Movements (Card)** | All | `view` | `view` | `view` | — | `view` |
+| **Stock Transfers** | All | `view`, `create`, `ship`, `receive`, `cancel-in-transit` | `view` | `view`, `create`, `ship`, `receive` | — | `view` |
+| **Stock Opnames** | All | `view`, `create`, `approve` | — | `view`, `create` | — | `view` |
 
 ---
 
@@ -124,7 +155,7 @@ Titanium ERP is designed as a **Single-Company Internal ERP** (non-SaaS): all op
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Backend** | PHP 8.2+ (CI runs on 8.4), Laravel 12, `spatie/laravel-permission` ^8.0, `spatie/laravel-activitylog` ^5.0, Inertia.js Laravel ^2.0, Ziggy ^2.4 |
+| **Backend** | PHP 8.2+ (`ext-bcmath`; CI runs on 8.4), Laravel 12, `spatie/laravel-permission` ^8.0, `spatie/laravel-activitylog` ^5.0, Inertia.js Laravel ^2.0, Ziggy ^2.4 |
 | **Database** | PostgreSQL 16+ |
 | **Frontend** | Vue 3.5 (`<script setup lang="ts">`), Inertia.js Vue 3 v2, TypeScript 5, Tailwind CSS 3.4, Radix-Vue, Lucide Vue Next, Vite 6 |
 | **Testing & Quality** | PHPUnit 11.5 (against PostgreSQL), `vue-tsc`, Laravel Pint, ESLint, Prettier, GitHub Actions CI |
@@ -137,33 +168,40 @@ Standard Laravel 12 directory structure organized cleanly by domain (no external
 
 ```text
 app/
-├── Enums/                    # SystemRole, SystemPermission
+├── Enums/                    # SystemRole, SystemPermission, StockMovementType, StockTransferStatus, StockOpnameType, StockOpnameStatus
 ├── Http/
 │   ├── Controllers/
 │   │   ├── Admin/            # UserController, RoleController, CompanyProfileController, AuditLogController
+│   │   ├── Inventory/        # InventoryStockController, StockMovementController, StockTransferController, StockOpnameController
 │   │   └── Master/           # WarehouseController, CategoryController, UomController, ProductController, SupplierController, CustomerController
 │   ├── Middleware/           # EnsureUserIsActive, HandleInertiaRequests
 │   └── Requests/
 │       ├── Admin/            # FormRequests for staff, roles, company profile
+│       ├── Inventory/        # FormRequests for stock transfers & stock opnames
 │       └── Master/           # FormRequests for warehouses, categories, uoms, products, suppliers, customers & credit terms
-├── Models/                   # User, Role, CompanyProfile, Warehouse, Category, Uom, Product, Supplier, Customer
-└── Support/                  # AuditLogger (forensic tap & credential stripping)
+├── Models/                   # User, Role, CompanyProfile, Warehouse, Category, Uom, Product, Supplier, Customer, InventoryStock, StockMovement, StockTransfer, StockTransferItem, StockOpname, StockOpnameItem
+├── Services/
+│   └── Inventory/            # StockLedgerService, StockLedgerEntryData, DocumentNumberGenerator, OpeningStockEligibility
+└── Support/                  # AuditLogger (forensic tap & credential stripping), QueryFilter
 database/
-└── seeders/                  # RoleAndPermissionSeeder, CompanyProfileSeeder, MasterDataSeeder, DatabaseSeeder
+└── seeders/                  # RoleAndPermissionSeeder, CompanyProfileSeeder, MasterDataSeeder, InventorySeeder, DatabaseSeeder
 resources/js/
 ├── components/               # AppLogo (live branding), AppSidebar, TemporaryPasswordBanner, ui/*
 ├── composables/              # usePermission()
 ├── pages/
 │   ├── admin/                # users/, roles/, company-profile/, audit-logs/
+│   ├── inventory/            # stocks/, stock-movements/, transfers/, stock-opnames/
 │   └── master/               # warehouses/, categories/, uoms/, products/, suppliers/, customers/
 └── types/                    # SharedData, CompanyBranding, User, Auth
 routes/
 ├── admin.php                 # Permission-gated /admin/* routes
+├── inventory.php             # Permission-gated /inventory/* routes
 └── master.php                # Permission-gated /master/* routes
 tests/Feature/
 ├── Admin/                    # UserManagementTest, UserWarehouseScopingTest, RoleManagementTest, CompanyProfileTest, AuditLogViewerTest
 ├── Auth/                     # AuthHardeningTest + starter auth tests
 ├── Core/                     # RbacFoundationTest, AuditLogFoundationTest, PortfolioDemoSeederTest
+├── Inventory/                # StockLedgerServiceTest, StockBalanceViewerTest, StockCardViewerTest, StockTransferWorkflowTest, StockOpnameWorkflowTest
 └── Master/                   # WarehouseManagementTest, CategoryManagementTest, UomManagementTest, ProductManagementTest, SupplierManagementTest, CustomerManagementTest
 ```
 
@@ -172,6 +210,7 @@ tests/Feature/
 - **Deterministic row locking:** Concurrent admin mutations lock `roles` (`ORDER BY id` when locking multiple) before `users` using `FOR UPDATE`, preventing both deadlocks and anti-lockout races; warehouse deactivation locks scoped-staff assignments atomically.
 - **Non-destructive lifecycle & forensic integrity:** Users, audit logs, and all master data records are never hard-deleted or soft-deleted; credentials (`password`, `remember_token`) never enter `activity_log`.
 - **Segregation of Duties (SoD):** Customer credit limits and payment terms are isolated behind `customers.manage-credit` on a separate endpoint from general customer profile updates.
+- **Immutable stock ledger & deterministic locking:** All stock balance and movement mutations flow solely through `StockLedgerService` (`(warehouse_id ASC, product_id ASC)` row locking, integer-cents `bcmath` Moving Average Cost, anti-negative PostgreSQL `CHECK` constraints), complemented by the Stale Count Guard and 3-Layer Opening Stock Guard.
 - **Consistent Business English:** Application UI, code, tests, and commits use English; PRD specs are written in Bahasa Indonesia.
 
 ---
@@ -179,7 +218,7 @@ tests/Feature/
 ## Getting Started
 
 ### Prerequisites
-- PHP 8.2+ with `pdo_pgsql`, `gd` (with WebP support), and `fileinfo` extensions
+- PHP 8.2+ with `pdo_pgsql`, `bcmath`, `gd` (with WebP support), and `fileinfo` extensions
 - Composer 2+
 - Node.js 20+ & npm
 - PostgreSQL 16+
@@ -230,7 +269,7 @@ tests/Feature/
 
 ## Demo Accounts & Quick Walkthrough
 
-`DatabaseSeeder` is idempotent and provisions **PT Titanium Jaya Distribusi** (`IDR`), all 6 system roles with **27 permissions**, 8 demo accounts (all with initial password **`password`**), and realistic B2B master data (**3 warehouses**, **5 categories**, **5 UoMs**, **10 products**, **4 suppliers**, and **5 customers**):
+`DatabaseSeeder` is idempotent and provisions **PT Titanium Jaya Distribusi** (`IDR`), all 6 system roles with **37 permissions**, 8 demo accounts (all with initial password **`password`**), realistic B2B master data (**3 warehouses**, **5 categories**, **5 UoMs**, **10 products**, **4 suppliers**, and **5 customers**), and seeded **Inventory** records via `InventorySeeder` (Opening Stocks for `WH-JKT-01` & `WH-SBY-01` including `Out of Stock` `PPE-KIT-STD` and `Low Stock` `LUB-GRS-EP2` / `PPE-HLM-IND`, 3 Inter-Warehouse Stock Transfers `TRF-20261227-0001` Received / `TRF-20261227-0002` Shipped In-Transit / `TRF-20261227-0003` Draft, and 2 Periodic Stock Opnames `OPN-20261227-0003` Approved / `OPN-20261227-0004` Pending Approval):
 
 | Email | Role | Warehouse Scope | Status | Temp Password Banner |
 | :--- | :--- | :---: | :---: | :---: |
@@ -247,9 +286,10 @@ tests/Feature/
 1. Sign in as **`admin@titanium-erp.test`** to explore Staff Management (including warehouse scope assignment), Role & Permission Matrix, Company Profile logo upload (updates the sidebar instantly), Master Data modules, and Audit Logs.
 2. Sign in as **`purchasing@titanium-erp.test`** to manage Categories, UoMs, Products, and Suppliers while observing read-only Warehouse access.
 3. Sign in as **`sales@titanium-erp.test`** to create/edit Customers (basic profile only — credit limit & payment terms are locked) and compare with **`finance@titanium-erp.test`**, which has dedicated `Manage Credit Terms` access alongside read-only Company Profile, Products, and Suppliers.
-4. Sign in as **`warehouse@titanium-erp.test`** to inspect read-only Master Data access and its single-warehouse assignment (`WH-JKT-01`).
-5. Sign in as **`newstaff@titanium-erp.test`** to see the persistent temporary password reminder banner and clear it via **Settings → Password**.
-6. Attempt to sign in as **`inactive@titanium-erp.test`** to verify login rejection and audit logging.
+4. Sign in as **`warehouse@titanium-erp.test`** to inspect scoped Inventory & Master Data access (`WH-JKT-01`), view Stock Balances & Stock Card, and create/ship Draft transfers or submit Stock Opnames.
+5. Sign in as **`manager@titanium-erp.test`** to approve pending Stock Opname `OPN-20261227-0004` and receive or cancel in-transit Stock Transfer `TRF-20261227-0002`.
+6. Sign in as **`newstaff@titanium-erp.test`** to see the persistent temporary password reminder banner and clear it via **Settings → Password**.
+7. Attempt to sign in as **`inactive@titanium-erp.test`** to verify login rejection and audit logging.
 
 ---
 
