@@ -496,16 +496,15 @@ class StockLedgerServiceTest extends TestCase
         $this->assertTrue($stock->product->is($product));
 
         // PostgreSQL CHECK constraint rejects negative inventory_stocks.qty_on_hand even on raw SQL
-        try {
-            DB::table('inventory_stocks')->where('id', $stock->id)->update(['qty_on_hand' => -1]);
-            $this->fail('Expected QueryException for negative qty_on_hand CHECK constraint.');
-        } catch (QueryException) {
-            $this->addToAssertionCount(1);
-        }
+        $this->assertPostgresCheckViolation(
+            'inventory_stocks_qty_on_hand_check',
+            static fn () => DB::table('inventory_stocks')->where('id', $stock->id)->update(['qty_on_hand' => -1]),
+        );
 
         // PostgreSQL CHECK constraint rejects invalid balance_after equation on raw SQL
-        try {
-            DB::table('stock_movements')->insert([
+        $this->assertPostgresCheckViolation(
+            'stock_movements_balance_equation_check',
+            static fn () => DB::table('stock_movements')->insert([
                 'warehouse_id' => $warehouse->id,
                 'product_id' => $product->id,
                 'movement_type' => StockMovementType::AdjustmentIn->value,
@@ -520,10 +519,18 @@ class StockLedgerServiceTest extends TestCase
                 'actor_id' => $actor->id,
                 'occurred_at' => now(),
                 'created_at' => now(),
-            ]);
-            $this->fail('Expected QueryException for balance equation CHECK constraint.');
-        } catch (QueryException) {
-            $this->addToAssertionCount(1);
+            ]),
+        );
+    }
+
+    private function assertPostgresCheckViolation(string $constraintName, callable $probe): void
+    {
+        try {
+            DB::transaction($probe);
+            $this->fail("Expected QueryException for PostgreSQL CHECK constraint [{$constraintName}].");
+        } catch (QueryException $e) {
+            $this->assertSame('23514', (string) $e->getCode());
+            $this->assertStringContainsString($constraintName, $e->getMessage());
         }
     }
 }
