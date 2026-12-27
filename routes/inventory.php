@@ -3,6 +3,7 @@
 use App\Enums\SystemPermission;
 use App\Http\Controllers\Inventory\InventoryStockController;
 use App\Http\Controllers\Inventory\StockMovementController;
+use App\Http\Controllers\Inventory\StockOpnameController;
 use App\Http\Controllers\Inventory\StockTransferController;
 use Illuminate\Support\Facades\Route;
 
@@ -53,3 +54,43 @@ Route::post('/transfers/{transfer}/receive', [StockTransferController::class, 'r
 Route::post('/transfers/{transfer}/cancel-in-transit', [StockTransferController::class, 'cancelInTransit'])
     ->middleware('permission:'.SystemPermission::StockTransfersCancelInTransit->value)
     ->name('transfers.cancel-in-transit');
+
+Route::get('/stock-opnames', [StockOpnameController::class, 'index'])
+    ->middleware('permission:'.SystemPermission::StockOpnamesView->value)
+    ->name('stock-opnames.index');
+
+Route::get('/stock-opnames/create', [StockOpnameController::class, 'create'])
+    ->middleware('permission:'.SystemPermission::StockOpnamesCreate->value)
+    ->name('stock-opnames.create');
+
+Route::post('/stock-opnames', [StockOpnameController::class, 'store'])
+    ->middleware('permission:'.SystemPermission::StockOpnamesCreate->value)
+    ->name('stock-opnames.store');
+
+Route::get('/stock-opnames/{stockOpname}', [StockOpnameController::class, 'show'])
+    ->middleware('permission:'.SystemPermission::StockOpnamesView->value)
+    ->name('stock-opnames.show');
+
+Route::get('/stock-opnames/{stockOpname}/edit', [StockOpnameController::class, 'edit'])
+    ->middleware('permission:'.SystemPermission::StockOpnamesCreate->value)
+    ->name('stock-opnames.edit');
+
+Route::put('/stock-opnames/{stockOpname}', [StockOpnameController::class, 'update'])
+    ->middleware('permission:'.SystemPermission::StockOpnamesCreate->value)
+    ->name('stock-opnames.update');
+
+Route::post('/stock-opnames/{stockOpname}/cancel', [StockOpnameController::class, 'cancel'])
+    ->middleware('permission:'.SystemPermission::StockOpnamesCreate->value)
+    ->name('stock-opnames.cancel');
+
+Route::post('/stock-opnames/{stockOpname}/submit', [StockOpnameController::class, 'submit'])
+    ->middleware('permission:'.SystemPermission::StockOpnamesCreate->value)
+    ->name('stock-opnames.submit');
+
+Route::post('/stock-opnames/{stockOpname}/approve', [StockOpnameController::class, 'approve'])
+    ->middleware('permission:'.SystemPermission::StockOpnamesApprove->value)
+    ->name('stock-opnames.approve');
+
+Route::post('/stock-opnames/{stockOpname}/reject', [StockOpnameController::class, 'reject'])
+    ->middleware('permission:'.SystemPermission::StockOpnamesApprove->value)
+    ->name('stock-opnames.reject');
