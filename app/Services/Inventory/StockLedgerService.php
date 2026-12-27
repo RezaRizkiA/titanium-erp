@@ -80,9 +80,18 @@ class StockLedgerService
 
                 $unitCost = $this->resolveUnitCost($entry, $existingAvgCost);
 
-                $averageCostAfter = $entry->movementType->recalculatesMovingAverage()
-                    ? self::calculateWeightedAverage($balanceBefore, $existingAvgCost, $entry->quantityDelta, $unitCost)
-                    : $existingAvgCost;
+                if ($entry->movementType->isCostReversalOutbound()) {
+                    $averageCostAfter = self::calculateReversedAverage(
+                        $balanceBefore,
+                        $existingAvgCost,
+                        abs($entry->quantityDelta),
+                        $unitCost,
+                    );
+                } elseif ($entry->movementType->recalculatesMovingAverage()) {
+                    $averageCostAfter = self::calculateWeightedAverage($balanceBefore, $existingAvgCost, $entry->quantityDelta, $unitCost);
+                } else {
+                    $averageCostAfter = $existingAvgCost;
+                }
 
                 $stock->qty_on_hand = $balanceAfter;
                 $stock->average_cost = $averageCostAfter;
@@ -134,17 +143,62 @@ class StockLedgerService
         $existingTotal = bcmul((string) $existingQty, $normalizedExistingAvg, 2);
         $incomingTotal = bcmul((string) $incomingQty, $normalizedIncomingCost, 2);
         $combinedTotal = bcadd($existingTotal, $incomingTotal, 2);
-        $totalCents = bcmul($combinedTotal, '100', 0);
-        $combinedQty = (string) ($existingQty + $incomingQty);
 
-        $cents = bcdiv($totalCents, $combinedQty, 0);
-        $rem = bcmod($totalCents, $combinedQty);
+        return self::divideTotalHalfUp($combinedTotal, $existingQty + $incomingQty);
+    }
 
-        if (bccomp(bcmul($rem, '2', 0), $combinedQty, 0) >= 0) {
-            $cents = bcadd($cents, '1', 0);
+    /**
+     * Reverse a specific inbound cost layer from moving-average valuation without leaving negative valuation.
+     */
+    public static function calculateReversedAverage(
+        int $existingQty,
+        string $existingAvgCost,
+        int $cancelledQty,
+        string $cancelledUnitCost,
+    ): string {
+        if ($existingQty < 0) {
+            throw new LogicException('Existing stock quantity cannot be negative.');
         }
 
-        return bcdiv($cents, '100', 2);
+        if ($cancelledQty <= 0) {
+            throw new LogicException('Cancelled stock quantity must be greater than zero.');
+        }
+
+        $normalizedExistingAvg = self::normalizeDecimal($existingAvgCost);
+        $normalizedCancelledCost = self::normalizeDecimal($cancelledUnitCost);
+
+        if (bccomp($normalizedCancelledCost, '0.00', 2) <= 0) {
+            throw new LogicException('Cancelled unit cost must be greater than zero.');
+        }
+
+        $newQty = $existingQty - $cancelledQty;
+        if ($newQty < 0) {
+            throw ValidationException::withMessages([
+                'stock' => [
+                    "Insufficient stock to reverse goods receipt: available {$existingQty}, cancelled {$cancelledQty}.",
+                ],
+            ]);
+        }
+
+        $existingTotal = bcmul((string) $existingQty, $normalizedExistingAvg, 8);
+        $cancelledTotal = bcmul((string) $cancelledQty, $normalizedCancelledCost, 8);
+        $newTotalValue = bcsub($existingTotal, $cancelledTotal, 8);
+
+        if (bccomp($newTotalValue, '0', 8) < 0) {
+            $formattedNegativeValue = bcadd($newTotalValue, '0', 2);
+
+            throw ValidationException::withMessages([
+                'stock' => [
+                    "Reversing this goods receipt would leave negative remaining inventory valuation ({$formattedNegativeValue}). Perform a Stock Opname adjustment before cancelling.",
+                ],
+            ]);
+        }
+
+        if ($newQty === 0) {
+            return $normalizedExistingAvg;
+        }
+
+        return self::divideTotalHalfUp($newTotalValue, $newQty);
     }
 
     /**
@@ -170,7 +224,11 @@ class StockLedgerService
                     throw new LogicException("Movement [{$entry->movementType->value}] requires an explicit unit cost.");
                 }
 
-                self::normalizeDecimal($entry->unitCost);
+                $normalizedUnitCost = self::normalizeDecimal($entry->unitCost);
+
+                if ($entry->movementType->isCostReversalOutbound() && bccomp($normalizedUnitCost, '0.00', 2) <= 0) {
+                    throw new LogicException("Cost reversal movement [{$entry->movementType->value}] requires a positive unit cost.");
+                }
             }
 
             if ($entry->movementType === StockMovementType::AdjustmentIn && $entry->fallbackUnitCost !== null) {
@@ -224,11 +282,28 @@ class StockLedgerService
         return match ($type) {
             StockMovementType::OpeningStock,
             StockMovementType::TransferIn,
-            StockMovementType::TransferCancelIn => true,
+            StockMovementType::TransferCancelIn,
+            StockMovementType::GoodsReceiptIn,
+            StockMovementType::GoodsReceiptCancelOut => true,
             StockMovementType::AdjustmentIn,
             StockMovementType::AdjustmentOut,
             StockMovementType::TransferOut => false,
         };
+    }
+
+    private static function divideTotalHalfUp(string $totalValue, int $qty): string
+    {
+        $totalCents = bcmul($totalValue, '100', 0);
+        $divisor = (string) $qty;
+
+        $cents = bcdiv($totalCents, $divisor, 0);
+        $rem = bcmod($totalCents, $divisor);
+
+        if (bccomp(bcmul($rem, '2', 0), $divisor, 0) >= 0) {
+            $cents = bcadd($cents, '1', 0);
+        }
+
+        return bcdiv($cents, '100', 2);
     }
 
     private static function normalizeDecimal(string $value): string

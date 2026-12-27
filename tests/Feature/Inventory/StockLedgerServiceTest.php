@@ -523,6 +523,196 @@ class StockLedgerServiceTest extends TestCase
         );
     }
 
+    public function test_goods_receipt_in_recalculates_weighted_average_and_cancel_out_performs_true_cost_reversal(): void
+    {
+        $service = app(StockLedgerService::class);
+        $warehouse = Warehouse::factory()->create();
+        $product = Product::factory()->create(['sku' => 'ELK-GR-01']);
+        $actor = User::factory()->create();
+
+        // 1. OpeningStock +10 @ '100000.00' -> qty=10, avg='100000.00'
+        $service->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::OpeningStock,
+            quantityDelta: 10,
+            unitCost: '100000.00',
+            referenceType: 'stock_opname',
+            referenceId: 1,
+            referenceNumber: 'OPN-20261227-0001',
+            actorId: $actor->id,
+        ));
+
+        // 2. GoodsReceiptIn +10 @ '200000.00' -> qty=20, avg='150000.00'
+        $grIn = $service->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::GoodsReceiptIn,
+            quantityDelta: 10,
+            unitCost: '200000.00',
+            referenceType: 'goods_receipt',
+            referenceId: 50,
+            referenceNumber: 'GRN-20261227-0001',
+            actorId: $actor->id,
+        ));
+
+        $this->assertSame(10, $grIn->balance_before);
+        $this->assertSame(20, $grIn->balance_after);
+        $this->assertSame('200000.00', $grIn->unit_cost);
+        $this->assertSame('150000.00', $grIn->average_cost_after);
+
+        // 3. GoodsReceiptCancelOut -10 @ '200000.00' -> qty=10, avg='100000.00' (True Cost Reversal)
+        $grCancel1 = $service->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::GoodsReceiptCancelOut,
+            quantityDelta: -10,
+            unitCost: '200000.00',
+            referenceType: 'goods_receipt',
+            referenceId: 50,
+            referenceNumber: 'GRN-20261227-0001',
+            actorId: $actor->id,
+        ));
+
+        $this->assertSame(20, $grCancel1->balance_before);
+        $this->assertSame(10, $grCancel1->balance_after);
+        $this->assertSame('200000.00', $grCancel1->unit_cost);
+        $this->assertSame('100000.00', $grCancel1->average_cost_after);
+
+        // 4. GoodsReceiptCancelOut -10 @ '100000.00' -> qty=0, avg='100000.00' (retained at zero qty)
+        $grCancel2 = $service->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::GoodsReceiptCancelOut,
+            quantityDelta: -10,
+            unitCost: '100000.00',
+            referenceType: 'goods_receipt',
+            referenceId: 51,
+            referenceNumber: 'GRN-20261227-0002',
+            actorId: $actor->id,
+        ));
+
+        $this->assertSame(10, $grCancel2->balance_before);
+        $this->assertSame(0, $grCancel2->balance_after);
+        $this->assertSame('100000.00', $grCancel2->unit_cost);
+        $this->assertSame('100000.00', $grCancel2->average_cost_after);
+
+        $stock = InventoryStock::query()
+            ->where('warehouse_id', $warehouse->id)
+            ->where('product_id', $product->id)
+            ->firstOrFail();
+        $this->assertSame(0, $stock->qty_on_hand);
+        $this->assertSame('100000.00', $stock->average_cost);
+
+        // Half-up rounding check on reversed average: (10*100.00 - 4*50.00) / 6 = 800/6 = 133.3333 -> '133.33'
+        $this->assertSame('133.33', StockLedgerService::calculateReversedAverage(10, '100.00', 4, '50.00'));
+        // (10*100.00 - 7*100.01) / 3 = 299.93 / 3 = 99.9766... -> '99.98'
+        $this->assertSame('99.98', StockLedgerService::calculateReversedAverage(10, '100.00', 7, '100.01'));
+    }
+
+    public function test_goods_receipt_cancel_out_rejects_negative_remaining_inventory_value_atomically(): void
+    {
+        $service = app(StockLedgerService::class);
+        $warehouse = Warehouse::factory()->create();
+        $product = Product::factory()->create(['sku' => 'ELK-REV-01']);
+        $actor = User::factory()->create();
+
+        // OpeningStock +10 @ '100000.00' -> 10 @ '100000.00'
+        $service->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::OpeningStock,
+            quantityDelta: 10,
+            unitCost: '100000.00',
+            referenceType: 'stock_opname',
+            referenceId: 1,
+            referenceNumber: 'OPN-20261227-0001',
+            actorId: $actor->id,
+        ));
+
+        // GoodsReceiptIn +5 @ '500000.00' -> 15 @ '233333.33'
+        $grIn = $service->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::GoodsReceiptIn,
+            quantityDelta: 5,
+            unitCost: '500000.00',
+            referenceType: 'goods_receipt',
+            referenceId: 60,
+            referenceNumber: 'GRN-20261227-0060',
+            actorId: $actor->id,
+        ));
+        $this->assertSame('233333.33', $grIn->average_cost_after);
+
+        // TransferOut -5 -> 10 @ '233333.33' (total value '2333333.30')
+        $service->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::TransferOut,
+            quantityDelta: -5,
+            unitCost: null,
+            referenceType: 'stock_transfer',
+            referenceId: 61,
+            referenceNumber: 'TRF-20261227-0061',
+            actorId: $actor->id,
+        ));
+
+        $movementCountBefore = StockMovement::query()->count();
+
+        // GoodsReceiptCancelOut -5 @ '500000.00' ('2500000.00') -> new_total_value = '-166666.70' < 0
+        try {
+            $service->record(new StockLedgerEntryData(
+                warehouseId: $warehouse->id,
+                productId: $product->id,
+                movementType: StockMovementType::GoodsReceiptCancelOut,
+                quantityDelta: -5,
+                unitCost: '500000.00',
+                referenceType: 'goods_receipt',
+                referenceId: 60,
+                referenceNumber: 'GRN-20261227-0060',
+                actorId: $actor->id,
+            ));
+
+            $this->fail('Expected ValidationException for negative remaining inventory value was not thrown.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('stock', $e->errors());
+        }
+
+        $stock = InventoryStock::query()
+            ->where('warehouse_id', $warehouse->id)
+            ->where('product_id', $product->id)
+            ->firstOrFail();
+        $this->assertSame(10, $stock->qty_on_hand);
+        $this->assertSame('233333.33', $stock->average_cost);
+        $this->assertSame($movementCountBefore, StockMovement::query()->count());
+
+        // Zero-qty remaining with negative remaining value must also be rejected
+        try {
+            StockLedgerService::calculateReversedAverage(5, '100000.00', 5, '200000.00');
+            $this->fail('Expected ValidationException when zero-qty reversal leaves negative total value.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('stock', $e->errors());
+        }
+
+        // Null or non-positive unitCost on GoodsReceiptCancelOut is rejected
+        try {
+            $service->record(new StockLedgerEntryData(
+                warehouseId: $warehouse->id,
+                productId: $product->id,
+                movementType: StockMovementType::GoodsReceiptCancelOut,
+                quantityDelta: -1,
+                unitCost: '0.00',
+                referenceType: 'goods_receipt',
+                referenceId: 60,
+                referenceNumber: 'GRN-20261227-0060',
+                actorId: $actor->id,
+            ));
+            $this->fail('Expected LogicException for zero unitCost on GoodsReceiptCancelOut.');
+        } catch (LogicException) {
+            $this->addToAssertionCount(1);
+        }
+    }
+
     private function assertPostgresCheckViolation(string $constraintName, callable $probe): void
     {
         try {

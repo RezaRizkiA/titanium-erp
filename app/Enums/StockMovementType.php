@@ -10,6 +10,8 @@ enum StockMovementType: string
     case TransferOut = 'transfer_out';
     case TransferIn = 'transfer_in';
     case TransferCancelIn = 'transfer_cancel_in';
+    case GoodsReceiptIn = 'goods_receipt_in';
+    case GoodsReceiptCancelOut = 'goods_receipt_cancel_out';
 
     public function label(): string
     {
@@ -20,6 +22,8 @@ enum StockMovementType: string
             self::TransferOut => 'Transfer Out',
             self::TransferIn => 'Transfer In',
             self::TransferCancelIn => 'Transfer Cancel In',
+            self::GoodsReceiptIn => 'Goods Receipt In',
+            self::GoodsReceiptCancelOut => 'Goods Receipt Cancel Out',
         };
     }
 
@@ -29,9 +33,11 @@ enum StockMovementType: string
             self::OpeningStock,
             self::AdjustmentIn,
             self::TransferIn,
-            self::TransferCancelIn => true,
+            self::TransferCancelIn,
+            self::GoodsReceiptIn => true,
             self::AdjustmentOut,
-            self::TransferOut => false,
+            self::TransferOut,
+            self::GoodsReceiptCancelOut => false,
         };
     }
 
@@ -41,9 +47,25 @@ enum StockMovementType: string
             self::OpeningStock,
             self::AdjustmentIn,
             self::TransferIn,
-            self::TransferCancelIn => true,
+            self::TransferCancelIn,
+            self::GoodsReceiptIn => true,
             self::AdjustmentOut,
-            self::TransferOut => false,
+            self::TransferOut,
+            self::GoodsReceiptCancelOut => false,
+        };
+    }
+
+    public function isCostReversalOutbound(): bool
+    {
+        return match ($this) {
+            self::GoodsReceiptCancelOut => true,
+            self::OpeningStock,
+            self::AdjustmentIn,
+            self::AdjustmentOut,
+            self::TransferOut,
+            self::TransferIn,
+            self::TransferCancelIn,
+            self::GoodsReceiptIn => false,
         };
     }
 }

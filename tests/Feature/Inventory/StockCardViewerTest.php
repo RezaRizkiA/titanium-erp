@@ -410,4 +410,73 @@ class StockCardViewerTest extends TestCase
             ->assertRedirect('/inventory/stock-movements')
             ->assertSessionHasErrors(['date_to']);
     }
+
+    public function test_stock_card_returns_goods_receipt_movement_type_and_reference_fields(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $manager = User::factory()->create(['name' => 'Maya Manager', 'is_active' => true]);
+        $manager->assignRole(SystemRole::OperationalManager->value);
+
+        $warehouse = Warehouse::factory()->create(['code' => 'WH-JKT-01', 'name' => 'Jakarta Central']);
+        $category = Category::factory()->create();
+        $uom = Uom::factory()->create(['code' => 'PCS', 'name' => 'Pieces']);
+        $product = Product::factory()->create([
+            'sku' => 'SKU-GRN-01',
+            'name' => 'Industrial Relay',
+            'category_id' => $category->id,
+            'uom_id' => $uom->id,
+        ]);
+
+        $ledger = app(StockLedgerService::class);
+        $ledger->recordMany([
+            new StockLedgerEntryData(
+                warehouseId: $warehouse->id,
+                productId: $product->id,
+                movementType: StockMovementType::GoodsReceiptIn,
+                quantityDelta: 10,
+                unitCost: '120000.00',
+                referenceType: 'goods_receipt',
+                referenceId: 77,
+                referenceNumber: 'GRN-20261227-0077',
+                actorId: $manager->id,
+                occurredAt: CarbonImmutable::parse('2026-12-27 10:00:00'),
+            ),
+            new StockLedgerEntryData(
+                warehouseId: $warehouse->id,
+                productId: $product->id,
+                movementType: StockMovementType::GoodsReceiptCancelOut,
+                quantityDelta: -4,
+                unitCost: '120000.00',
+                referenceType: 'goods_receipt',
+                referenceId: 77,
+                referenceNumber: 'GRN-20261227-0077',
+                actorId: $manager->id,
+                occurredAt: CarbonImmutable::parse('2026-12-27 11:00:00'),
+            ),
+        ]);
+
+        $this->actingAs($manager)
+            ->get('/inventory/stock-movements')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('inventory/stock-movements/Index')
+                ->has('movementTypes', count(StockMovementType::cases()))
+                ->where('movementTypes', fn ($types) => collect($types)->pluck('value')->contains(StockMovementType::GoodsReceiptIn->value)
+                    && collect($types)->pluck('value')->contains(StockMovementType::GoodsReceiptCancelOut->value))
+                ->has('movements.data', 2)
+                ->where('movements.data.0.movement_type', StockMovementType::GoodsReceiptCancelOut->value)
+                ->where('movements.data.0.movement_type_label', 'Goods Receipt Cancel Out')
+                ->where('movements.data.0.is_inbound', false)
+                ->where('movements.data.0.reference_type', 'goods_receipt')
+                ->where('movements.data.0.reference_id', 77)
+                ->where('movements.data.0.reference_number', 'GRN-20261227-0077')
+                ->where('movements.data.1.movement_type', StockMovementType::GoodsReceiptIn->value)
+                ->where('movements.data.1.movement_type_label', 'Goods Receipt In')
+                ->where('movements.data.1.is_inbound', true)
+                ->where('movements.data.1.reference_type', 'goods_receipt')
+                ->where('movements.data.1.reference_id', 77)
+                ->where('movements.data.1.reference_number', 'GRN-20261227-0077')
+            );
+    }
 }
