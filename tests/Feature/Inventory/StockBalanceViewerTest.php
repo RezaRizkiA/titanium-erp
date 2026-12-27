@@ -286,6 +286,14 @@ class StockBalanceViewerTest extends TestCase
                 ->has('stocks.data', 4)
             );
 
+        // Escaped LIKE wildcard '%' should not match everything
+        $this->actingAs($manager)
+            ->get('/inventory/stocks?search=%25')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('stocks.data', 0)
+            );
+
         // Category filter + KPI stays untouched by category filter
         $this->actingAs($manager)
             ->get("/inventory/stocks?category_id={$catTool->id}")

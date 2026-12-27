@@ -79,12 +79,13 @@ class InventoryStockController extends Controller
         $stockQuery = clone $baseQuery;
 
         if ($search !== '') {
-            $needle = '%'.mb_strtolower($search).'%';
+            $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower($search));
+            $needle = "%{$escaped}%";
             $stockQuery->where(function ($subQuery) use ($needle): void {
-                $subQuery->whereRaw('LOWER(products.sku) LIKE ?', [$needle])
-                    ->orWhereRaw('LOWER(products.name) LIKE ?', [$needle])
-                    ->orWhereRaw('LOWER(warehouses.code) LIKE ?', [$needle])
-                    ->orWhereRaw('LOWER(warehouses.name) LIKE ?', [$needle]);
+                $subQuery->whereRaw("LOWER(products.sku) LIKE ? ESCAPE '\\'", [$needle])
+                    ->orWhereRaw("LOWER(products.name) LIKE ? ESCAPE '\\'", [$needle])
+                    ->orWhereRaw("LOWER(warehouses.code) LIKE ? ESCAPE '\\'", [$needle])
+                    ->orWhereRaw("LOWER(warehouses.name) LIKE ? ESCAPE '\\'", [$needle]);
             });
         }
 

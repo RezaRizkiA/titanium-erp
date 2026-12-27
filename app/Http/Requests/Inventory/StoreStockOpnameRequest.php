@@ -20,7 +20,20 @@ class StoreStockOpnameRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && $user->can(SystemPermission::StockOpnamesCreate->value);
+        if ($user === null || ! $user->can(SystemPermission::StockOpnamesCreate->value)) {
+            return false;
+        }
+
+        $rawWarehouseId = $this->input('warehouse_id');
+        $warehouseId = is_int($rawWarehouseId) || is_string($rawWarehouseId)
+            ? QueryFilter::positiveBigint((string) $rawWarehouseId)
+            : null;
+
+        if ($warehouseId !== null && ! $user->canAccessWarehouse($warehouseId)) {
+            return false;
+        }
+
+        return true;
     }
 
     protected function prepareForValidation(): void

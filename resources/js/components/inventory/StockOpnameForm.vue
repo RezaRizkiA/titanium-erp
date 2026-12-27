@@ -159,7 +159,11 @@ const handleTypeChange = (): void => {
     }
 
     for (const item of form.items) {
-        if (item.product_id && (!item.unit_cost || Number(item.unit_cost) === 0)) {
+        if (item.counted_qty === '' || Number(item.counted_qty) < 1) {
+            item.counted_qty = 1;
+        }
+
+        if (item.product_id && item.unit_cost === '') {
             const product = productMap.value[String(item.product_id)];
             if (product) {
                 item.unit_cost = product.purchase_price;

@@ -232,12 +232,8 @@ class PortfolioDemoSeederTest extends TestCase
                 ->where('movement_type', StockMovementType::AdjustmentOut)
                 ->count(),
         );
-        $zeroDiffStock = InventoryStock::query()
-            ->where('warehouse_id', $jkt->id)
-            ->where('product_id', $zeroDiffItem->product_id)
-            ->firstOrFail();
         $this->assertSame(
-            bcadd((string) $zeroDiffStock->average_cost, '0', 2),
+            '0.00',
             bcadd((string) $zeroDiffItem->unit_cost, '0', 2),
         );
         $this->assertSame(

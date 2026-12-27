@@ -186,6 +186,13 @@ const confirmReject = (): void => {
     });
 };
 
+const handleRejectDialogOpenChange = (open: boolean): void => {
+    showRejectDialog.value = open;
+    if (!open) {
+        rejectForm.clearErrors();
+    }
+};
+
 const closeRejectDialog = (): void => {
     showRejectDialog.value = false;
     rejectForm.clearErrors();
@@ -593,7 +600,7 @@ const statusBadgeClass = (status: string): string => {
             </DialogContent>
         </Dialog>
 
-        <Dialog v-model:open="showRejectDialog">
+        <Dialog :open="showRejectDialog" @update:open="handleRejectDialogOpenChange">
             <DialogContent>
                 <DialogHeader>
                     <DialogTitle>Reject Stock Opname</DialogTitle>

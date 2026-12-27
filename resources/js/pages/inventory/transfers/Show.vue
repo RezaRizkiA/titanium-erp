@@ -123,6 +123,50 @@ const cancelInTransitForm = useForm({
     cancellation_reason: '',
 });
 
+const cancelDraftOtherErrors = computed(() => {
+    const errors = cancelDraftForm.errors as Record<string, string | undefined>;
+    return Object.entries(errors)
+        .filter(([key, value]) => key !== 'cancellation_reason' && typeof value === 'string' && value.length > 0)
+        .map(([, value]) => value as string);
+});
+
+const cancelInTransitOtherErrors = computed(() => {
+    const errors = cancelInTransitForm.errors as Record<string, string | undefined>;
+    return Object.entries(errors)
+        .filter(([key, value]) => key !== 'cancellation_reason' && typeof value === 'string' && value.length > 0)
+        .map(([, value]) => value as string);
+});
+
+const openCancelDraftDialog = (): void => {
+    cancelDraftForm.clearErrors();
+    showCancelDraftDialog.value = true;
+};
+
+const closeCancelDraftDialog = (): void => {
+    showCancelDraftDialog.value = false;
+    cancelDraftForm.clearErrors();
+};
+
+const handleCancelDraftOpenChange = (open: boolean): void => {
+    showCancelDraftDialog.value = open;
+    cancelDraftForm.clearErrors();
+};
+
+const openCancelInTransitDialog = (): void => {
+    cancelInTransitForm.clearErrors();
+    showCancelInTransitDialog.value = true;
+};
+
+const closeCancelInTransitDialog = (): void => {
+    showCancelInTransitDialog.value = false;
+    cancelInTransitForm.clearErrors();
+};
+
+const handleCancelInTransitOpenChange = (open: boolean): void => {
+    showCancelInTransitDialog.value = open;
+    cancelInTransitForm.clearErrors();
+};
+
 const confirmShip = (): void => {
     actionProcessing.value = true;
     router.post(
@@ -156,6 +200,7 @@ const confirmCancelDraft = (): void => {
         onSuccess: () => {
             showCancelDraftDialog.value = false;
             cancelDraftForm.reset();
+            cancelDraftForm.clearErrors();
         },
     });
 };
@@ -165,6 +210,7 @@ const confirmCancelInTransit = (): void => {
         onSuccess: () => {
             showCancelInTransitDialog.value = false;
             cancelInTransitForm.reset();
+            cancelInTransitForm.clearErrors();
         },
     });
 };
@@ -254,7 +300,7 @@ const hasCostColumns = computed(() => props.transfer.items.some((item) => item.u
                         </Link>
                     </Button>
 
-                    <Button v-if="canEditOrCancelDraft" variant="outline" size="sm" @click="showCancelDraftDialog = true">
+                    <Button v-if="canEditOrCancelDraft" variant="outline" size="sm" @click="openCancelDraftDialog">
                         <Ban class="mr-1.5 h-4 w-4" />
                         Cancel Draft
                     </Button>
@@ -269,7 +315,7 @@ const hasCostColumns = computed(() => props.transfer.items.some((item) => item.u
                         Receive Transfer
                     </Button>
 
-                    <Button v-if="canCancelInTransit" variant="destructive" size="sm" @click="showCancelInTransitDialog = true">
+                    <Button v-if="canCancelInTransit" variant="destructive" size="sm" @click="openCancelInTransitDialog">
                         <XCircle class="mr-1.5 h-4 w-4" />
                         Cancel In-Transit
                     </Button>
@@ -343,37 +389,47 @@ const hasCostColumns = computed(() => props.transfer.items.some((item) => item.u
                             <div class="text-right text-xs text-muted-foreground">{{ formatDateTime(transfer.created_at) }}</div>
                         </div>
 
-                        <div class="flex items-start justify-between gap-2 border-b pb-2.5">
-                            <div>
-                                <div class="font-medium">Shipped (In-Transit)</div>
-                                <div class="text-xs text-muted-foreground">{{ transfer.shipped_by || 'Pending' }}</div>
-                            </div>
-                            <div class="text-right text-xs text-muted-foreground">{{ formatDateTime(transfer.shipped_at) }}</div>
-                        </div>
-
-                        <div v-if="transfer.received_at" class="flex items-start justify-between gap-2">
-                            <div>
-                                <div class="font-medium text-emerald-700 dark:text-emerald-400">Received</div>
-                                <div class="text-xs text-muted-foreground">{{ transfer.received_by }}</div>
-                            </div>
-                            <div class="text-right text-xs text-muted-foreground">{{ formatDateTime(transfer.received_at) }}</div>
-                        </div>
-
-                        <div v-else-if="transfer.cancelled_at" class="flex items-start justify-between gap-2">
+                        <div v-if="transfer.status === 'cancelled' && !transfer.shipped_at" class="flex items-start justify-between gap-2">
                             <div>
                                 <div class="font-medium text-rose-700 dark:text-rose-400">Cancelled</div>
-                                <div class="text-xs text-muted-foreground">{{ transfer.cancelled_by }}</div>
+                                <div class="text-xs text-muted-foreground">{{ transfer.cancelled_by || '—' }}</div>
                             </div>
                             <div class="text-right text-xs text-muted-foreground">{{ formatDateTime(transfer.cancelled_at) }}</div>
                         </div>
 
-                        <div v-else class="flex items-start justify-between gap-2 text-muted-foreground">
-                            <div>
-                                <div class="font-medium">Received</div>
-                                <div class="text-xs">Pending</div>
+                        <template v-else>
+                            <div class="flex items-start justify-between gap-2 border-b pb-2.5">
+                                <div>
+                                    <div class="font-medium">Shipped (In-Transit)</div>
+                                    <div class="text-xs text-muted-foreground">{{ transfer.shipped_by || 'Pending' }}</div>
+                                </div>
+                                <div class="text-right text-xs text-muted-foreground">{{ formatDateTime(transfer.shipped_at) }}</div>
                             </div>
-                            <div class="text-right text-xs">—</div>
-                        </div>
+
+                            <div v-if="transfer.received_at" class="flex items-start justify-between gap-2">
+                                <div>
+                                    <div class="font-medium text-emerald-700 dark:text-emerald-400">Received</div>
+                                    <div class="text-xs text-muted-foreground">{{ transfer.received_by }}</div>
+                                </div>
+                                <div class="text-right text-xs text-muted-foreground">{{ formatDateTime(transfer.received_at) }}</div>
+                            </div>
+
+                            <div v-else-if="transfer.cancelled_at" class="flex items-start justify-between gap-2">
+                                <div>
+                                    <div class="font-medium text-rose-700 dark:text-rose-400">Cancelled</div>
+                                    <div class="text-xs text-muted-foreground">{{ transfer.cancelled_by }}</div>
+                                </div>
+                                <div class="text-right text-xs text-muted-foreground">{{ formatDateTime(transfer.cancelled_at) }}</div>
+                            </div>
+
+                            <div v-else class="flex items-start justify-between gap-2 text-muted-foreground">
+                                <div>
+                                    <div class="font-medium">Received</div>
+                                    <div class="text-xs">Pending</div>
+                                </div>
+                                <div class="text-right text-xs">—</div>
+                            </div>
+                        </template>
                     </CardContent>
                 </Card>
             </div>
@@ -486,7 +542,7 @@ const hasCostColumns = computed(() => props.transfer.items.some((item) => item.u
             </DialogContent>
         </Dialog>
 
-        <Dialog v-model:open="showCancelDraftDialog">
+        <Dialog :open="showCancelDraftDialog" @update:open="handleCancelDraftOpenChange">
             <DialogContent>
                 <DialogHeader>
                     <DialogTitle>Cancel Draft Transfer?</DialogTitle>
@@ -495,6 +551,15 @@ const hasCostColumns = computed(() => props.transfer.items.some((item) => item.u
                     </DialogDescription>
                 </DialogHeader>
                 <form class="space-y-4" @submit.prevent="confirmCancelDraft">
+                    <div
+                        v-if="cancelDraftOtherErrors.length > 0"
+                        class="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                    >
+                        <ul class="list-disc space-y-0.5 pl-4">
+                            <li v-for="(msg, index) in cancelDraftOtherErrors" :key="index">{{ msg }}</li>
+                        </ul>
+                    </div>
+
                     <div class="grid gap-1.5">
                         <Label for="draft-cancel-reason">Cancellation Reason (Optional)</Label>
                         <textarea
@@ -508,14 +573,14 @@ const hasCostColumns = computed(() => props.transfer.items.some((item) => item.u
                         <InputError :message="cancelDraftForm.errors.cancellation_reason" />
                     </div>
                     <DialogFooter>
-                        <Button type="button" variant="outline" @click="showCancelDraftDialog = false">Keep Draft</Button>
+                        <Button type="button" variant="outline" @click="closeCancelDraftDialog">Keep Draft</Button>
                         <Button type="submit" variant="destructive" :disabled="cancelDraftForm.processing">Cancel Draft</Button>
                     </DialogFooter>
                 </form>
             </DialogContent>
         </Dialog>
 
-        <Dialog v-model:open="showCancelInTransitDialog">
+        <Dialog :open="showCancelInTransitDialog" @update:open="handleCancelInTransitOpenChange">
             <DialogContent>
                 <DialogHeader>
                     <DialogTitle>Cancel In-Transit Transfer</DialogTitle>
@@ -525,6 +590,15 @@ const hasCostColumns = computed(() => props.transfer.items.some((item) => item.u
                     </DialogDescription>
                 </DialogHeader>
                 <form class="space-y-4" @submit.prevent="confirmCancelInTransit">
+                    <div
+                        v-if="cancelInTransitOtherErrors.length > 0"
+                        class="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                    >
+                        <ul class="list-disc space-y-0.5 pl-4">
+                            <li v-for="(msg, index) in cancelInTransitOtherErrors" :key="index">{{ msg }}</li>
+                        </ul>
+                    </div>
+
                     <div class="grid gap-1.5">
                         <Label for="in-transit-cancel-reason">Cancellation Reason (Required)</Label>
                         <textarea
@@ -539,7 +613,7 @@ const hasCostColumns = computed(() => props.transfer.items.some((item) => item.u
                         <InputError :message="cancelInTransitForm.errors.cancellation_reason" />
                     </div>
                     <DialogFooter>
-                        <Button type="button" variant="outline" @click="showCancelInTransitDialog = false">Keep In-Transit</Button>
+                        <Button type="button" variant="outline" @click="closeCancelInTransitDialog">Keep In-Transit</Button>
                         <Button
                             type="submit"
                             variant="destructive"

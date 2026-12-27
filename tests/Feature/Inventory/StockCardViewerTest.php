@@ -392,4 +392,22 @@ class StockCardViewerTest extends TestCase
                 ->has('movements.data', 4)
             );
     }
+
+    public function test_unreferred_invalid_date_get_redirects_to_stock_card_index(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $manager = User::factory()->create(['name' => 'Maya Manager', 'is_active' => true]);
+        $manager->assignRole(SystemRole::OperationalManager->value);
+
+        $this->actingAs($manager)
+            ->get('/inventory/stock-movements?date_from=0000-01-01')
+            ->assertRedirect('/inventory/stock-movements')
+            ->assertSessionHasErrors(['date_from']);
+
+        $this->actingAs($manager)
+            ->get('/inventory/stock-movements?date_from=2026-12-20&date_to=2026-12-10')
+            ->assertRedirect('/inventory/stock-movements')
+            ->assertSessionHasErrors(['date_to']);
+    }
 }

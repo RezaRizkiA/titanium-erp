@@ -15,7 +15,20 @@ class StoreStockTransferRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && $user->can(SystemPermission::StockTransfersCreate->value);
+        if ($user === null || ! $user->can(SystemPermission::StockTransfersCreate->value)) {
+            return false;
+        }
+
+        $rawWarehouseId = $this->input('source_warehouse_id');
+        $sourceWarehouseId = is_int($rawWarehouseId) || is_string($rawWarehouseId)
+            ? QueryFilter::positiveBigint((string) $rawWarehouseId)
+            : null;
+
+        if ($sourceWarehouseId !== null && ! $user->canAccessWarehouse($sourceWarehouseId)) {
+            return false;
+        }
+
+        return true;
     }
 
     protected function prepareForValidation(): void
@@ -28,6 +41,8 @@ class StoreStockTransferRequest extends FormRequest
                     return $item;
                 }
 
+                $item['product_id'] = $this->normalizeIntegerString($item['product_id'] ?? null);
+                $item['quantity'] = $this->normalizeIntegerString($item['quantity'] ?? null);
                 $item['notes'] = $this->normalizeNullableString($item['notes'] ?? null);
 
                 return $item;
@@ -35,6 +50,8 @@ class StoreStockTransferRequest extends FormRequest
         }
 
         $this->merge([
+            'source_warehouse_id' => $this->normalizeIntegerString($this->input('source_warehouse_id')),
+            'destination_warehouse_id' => $this->normalizeIntegerString($this->input('destination_warehouse_id')),
             'notes' => $this->normalizeNullableString($this->input('notes')),
             'items' => $items,
         ]);
@@ -76,6 +93,17 @@ class StoreStockTransferRequest extends FormRequest
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:2147483647'],
             'items.*.notes' => ['nullable', 'string', 'max:255'],
         ];
+    }
+
+    private function normalizeIntegerString(mixed $value): mixed
+    {
+        if (! is_string($value)) {
+            return $value;
+        }
+
+        $trimmed = trim($value);
+
+        return $trimmed !== '' && ctype_digit($trimmed) ? (int) $trimmed : $trimmed;
     }
 
     private function normalizeNullableString(mixed $value): mixed

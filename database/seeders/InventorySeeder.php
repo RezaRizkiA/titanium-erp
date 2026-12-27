@@ -470,7 +470,7 @@ class InventorySeeder extends Seeder
                     'system_qty' => $systemQty,
                     'counted_qty' => $countedQty,
                     'difference_qty' => $line['delta'],
-                    'unit_cost' => $avgCost,
+                    'unit_cost' => $line['delta'] === 0 ? '0.00' : $avgCost,
                     'notes' => $line['notes'],
                 ]);
 

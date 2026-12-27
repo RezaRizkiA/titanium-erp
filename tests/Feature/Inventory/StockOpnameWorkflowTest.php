@@ -643,6 +643,33 @@ class StockOpnameWorkflowTest extends TestCase
                 ['product_id' => $productA->id, 'counted_qty' => 5, 'unit_cost' => '690000.00'],
             ],
         ])->assertForbidden();
+        $this->actingAs($jakartaStaff)->putJson("/inventory/stock-opnames/{$sbyOpname->id}", [
+            'warehouse_id' => null,
+            'items' => [],
+        ])->assertForbidden();
+
+        // Inactive out-of-scope warehouse on store -> 403 for scoped user, 422 for global-access manager
+        $inactiveWarehouse = Warehouse::factory()->create(['code' => 'WH-OLD-01', 'is_active' => false]);
+        $this->actingAs($jakartaStaff)->postJson('/inventory/stock-opnames', [
+            'warehouse_id' => $inactiveWarehouse->id,
+            'type' => StockOpnameType::OpeningStock->value,
+            'counted_at' => '2026-12-27',
+            'items' => [
+                ['product_id' => $productA->id, 'counted_qty' => 5, 'unit_cost' => '690000.00'],
+            ],
+        ])->assertForbidden();
+
+        $globalManager = $this->createManagerUser('Global Opname Manager');
+        $this->actingAs($globalManager)->postJson('/inventory/stock-opnames', [
+            'warehouse_id' => $inactiveWarehouse->id,
+            'type' => StockOpnameType::OpeningStock->value,
+            'counted_at' => '2026-12-27',
+            'items' => [
+                ['product_id' => $productA->id, 'counted_qty' => 5, 'unit_cost' => '690000.00'],
+            ],
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['warehouse_id']);
         $this->actingAs($jakartaStaff)->post("/inventory/stock-opnames/{$sbyOpname->id}/submit")->assertForbidden();
         $this->actingAs($jakartaStaff)->post("/inventory/stock-opnames/{$sbyOpname->id}/cancel")->assertForbidden();
 

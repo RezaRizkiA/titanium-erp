@@ -12,6 +12,7 @@ export interface TransferWarehouseOption {
     id: number;
     code: string;
     name: string;
+    is_active: boolean;
 }
 
 export interface TransferProductOption {
@@ -19,6 +20,7 @@ export interface TransferProductOption {
     sku: string;
     name: string;
     uom_code: string;
+    is_active: boolean;
 }
 
 export interface TransferFormItem {
@@ -151,7 +153,7 @@ const submit = (): void => {
                     >
                         <option value="">Select source warehouse...</option>
                         <option v-for="warehouse in sourceWarehouses" :key="warehouse.id" :value="String(warehouse.id)">
-                            {{ warehouse.code }} — {{ warehouse.name }}
+                            {{ warehouse.code }} — {{ warehouse.name }}{{ warehouse.is_active ? '' : ' (Inactive)' }}
                         </option>
                     </select>
                     <InputError :message="fieldErrors.source_warehouse_id" />
@@ -172,7 +174,7 @@ const submit = (): void => {
                             :value="String(warehouse.id)"
                             :disabled="String(warehouse.id) === String(form.source_warehouse_id)"
                         >
-                            {{ warehouse.code }} — {{ warehouse.name }}
+                            {{ warehouse.code }} — {{ warehouse.name }}{{ warehouse.is_active ? '' : ' (Inactive)' }}
                         </option>
                     </select>
                     <InputError :message="fieldErrors.destination_warehouse_id" />
@@ -235,7 +237,9 @@ const submit = (): void => {
                                             :value="String(product.id)"
                                             :disabled="isProductTakenElsewhere(product.id, index)"
                                         >
-                                            {{ product.sku }} — {{ product.name }} ({{ product.uom_code }})
+                                            {{ product.sku }} — {{ product.name }} ({{ product.uom_code }}){{
+                                                product.is_active ? '' : ' (Inactive)'
+                                            }}
                                         </option>
                                     </select>
                                     <InputError :message="fieldErrors[`items.${index}.product_id`]" class="mt-1" />

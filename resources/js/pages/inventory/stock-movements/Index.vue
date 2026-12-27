@@ -270,7 +270,7 @@ const movementBadgeClass = (isInbound: boolean): string => {
                             <p v-if="dateToError" class="text-xs text-destructive">{{ dateToError }}</p>
                         </div>
 
-                        <div class="flex items-end gap-2 xl:col-span-4 xl:justify-end">
+                        <div class="flex items-end gap-2 xl:col-span-5 xl:justify-end">
                             <Button type="submit">
                                 <Filter class="mr-1.5 h-4 w-4" />
                                 Apply

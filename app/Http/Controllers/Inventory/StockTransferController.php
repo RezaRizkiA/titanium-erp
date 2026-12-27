@@ -22,7 +22,6 @@ use App\Support\QueryFilter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -281,7 +280,7 @@ class StockTransferController extends Controller
         $transfer->load('items:id,stock_transfer_id,product_id,quantity,notes');
 
         return Inertia::render('inventory/transfers/Edit', [
-            ...$this->formOptions($user),
+            ...$this->formOptions($user, $transfer),
             'transfer' => [
                 'id' => $transfer->id,
                 'transfer_number' => $transfer->transfer_number,
@@ -707,40 +706,81 @@ class StockTransferController extends Controller
 
     /**
      * @return array{
-     *     sourceWarehouses: Collection<int, Warehouse>,
-     *     destinationWarehouses: Collection<int, Warehouse>,
-     *     products: array<int, array{id: int, sku: string, name: string, uom_code: string}>,
+     *     sourceWarehouses: array<int, array{id: int, code: string, name: string, is_active: bool}>,
+     *     destinationWarehouses: array<int, array{id: int, code: string, name: string, is_active: bool}>,
+     *     products: array<int, array{id: int, sku: string, name: string, uom_code: string, is_active: bool}>,
      *     stockByWarehouse: object
      * }
      */
-    private function formOptions(User $user): array
+    private function formOptions(User $user, ?StockTransfer $editingTransfer = null): array
     {
-        $sourceWarehouses = Warehouse::query()
+        $sourceWarehousesQuery = Warehouse::query()
             ->accessibleBy($user)
-            ->where('is_active', true)
+            ->where(function ($query) use ($editingTransfer): void {
+                $query->where('is_active', true);
+
+                if ($editingTransfer !== null) {
+                    $query->orWhere('id', $editingTransfer->source_warehouse_id);
+                }
+            })
             ->orderBy('code')
-            ->get(['id', 'code', 'name']);
+            ->get(['id', 'code', 'name', 'is_active']);
+
+        $sourceWarehouses = $sourceWarehousesQuery
+            ->map(static fn (Warehouse $warehouse): array => [
+                'id' => $warehouse->id,
+                'code' => $warehouse->code,
+                'name' => $warehouse->name,
+                'is_active' => (bool) $warehouse->is_active,
+            ])
+            ->values()
+            ->all();
 
         $destinationWarehouses = Warehouse::query()
-            ->where('is_active', true)
+            ->where(function ($query) use ($editingTransfer): void {
+                $query->where('is_active', true);
+
+                if ($editingTransfer !== null) {
+                    $query->orWhere('id', $editingTransfer->destination_warehouse_id);
+                }
+            })
             ->orderBy('code')
-            ->get(['id', 'code', 'name']);
+            ->get(['id', 'code', 'name', 'is_active'])
+            ->map(static fn (Warehouse $warehouse): array => [
+                'id' => $warehouse->id,
+                'code' => $warehouse->code,
+                'name' => $warehouse->name,
+                'is_active' => (bool) $warehouse->is_active,
+            ])
+            ->values()
+            ->all();
+
+        $existingProductIds = $editingTransfer !== null
+            ? $editingTransfer->items->pluck('product_id')->map(static fn (mixed $id): int => (int) $id)->all()
+            : [];
 
         $products = Product::query()
             ->with('uom:id,code')
-            ->where('is_active', true)
+            ->where(function ($query) use ($existingProductIds): void {
+                $query->where('is_active', true);
+
+                if ($existingProductIds !== []) {
+                    $query->orWhereIn('id', $existingProductIds);
+                }
+            })
             ->orderBy('sku')
-            ->get(['id', 'sku', 'name', 'uom_id'])
+            ->get(['id', 'sku', 'name', 'uom_id', 'is_active'])
             ->map(static fn (Product $product): array => [
                 'id' => $product->id,
                 'sku' => $product->sku,
                 'name' => $product->name,
                 'uom_code' => $product->uom?->code ?? '',
+                'is_active' => (bool) $product->is_active,
             ])
             ->values()
             ->all();
 
-        $sourceIds = $sourceWarehouses->pluck('id')->all();
+        $sourceIds = $sourceWarehousesQuery->pluck('id')->all();
         $stockMap = [];
 
         if ($sourceIds !== []) {

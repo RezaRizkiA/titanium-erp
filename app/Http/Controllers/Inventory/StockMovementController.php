@@ -171,7 +171,7 @@ class StockMovementController extends Controller
         }
 
         if ($errors !== []) {
-            throw ValidationException::withMessages($errors);
+            throw ValidationException::withMessages($errors)->redirectTo(route('inventory.stock-movements.index'));
         }
 
         return [$dateFrom, $dateTo];

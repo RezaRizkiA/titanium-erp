@@ -449,15 +449,33 @@ class StockTransferWorkflowTest extends TestCase
             ->assertRedirect();
         $draft = StockTransfer::query()->firstOrFail();
 
-        // Deactivate destination warehouse while draft -> ship blocked 422
+        // Deactivate destination warehouse while draft -> edit still shows it with is_active=false, ship blocked 422
         $whSby->update(['is_active' => false]);
+        $this->actingAs($jakartaStaff)
+            ->get("/inventory/transfers/{$draft->id}/edit")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('inventory/transfers/Edit')
+                ->where('destinationWarehouses', fn ($warehouses) => collect($warehouses)->contains(
+                    fn ($warehouse) => $warehouse['id'] === $whSby->id && $warehouse['is_active'] === false,
+                ))
+            );
         $this->actingAs($jakartaStaff)
             ->postJson("/inventory/transfers/{$draft->id}/ship")
             ->assertUnprocessable();
         $whSby->update(['is_active' => true]);
 
-        // Deactivate product while draft -> ship blocked 422
+        // Deactivate product while draft -> edit still shows it with is_active=false, ship blocked 422
         $productA->update(['is_active' => false]);
+        $this->actingAs($jakartaStaff)
+            ->get("/inventory/transfers/{$draft->id}/edit")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('inventory/transfers/Edit')
+                ->where('products', fn ($products) => collect($products)->contains(
+                    fn ($product) => $product['id'] === $productA->id && $product['is_active'] === false,
+                ))
+            );
         $this->actingAs($jakartaStaff)
             ->postJson("/inventory/transfers/{$draft->id}/ship")
             ->assertUnprocessable();
@@ -529,6 +547,18 @@ class StockTransferWorkflowTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['destination_warehouse_id']);
 
+        // Mixed-type string/int same source & destination -> 422 (never PG CHECK 500)
+        $this->actingAs($jakartaStaff)
+            ->postJson('/inventory/transfers', [
+                'source_warehouse_id' => (string) $whJkt->id,
+                'destination_warehouse_id' => $whJkt->id,
+                'items' => [
+                    ['product_id' => (string) $productA->id, 'quantity' => '5'],
+                ],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['destination_warehouse_id']);
+
         // Duplicate product_id lines -> 422
         $this->actingAs($jakartaStaff)
             ->postJson('/inventory/transfers', [
@@ -565,6 +595,31 @@ class StockTransferWorkflowTest extends TestCase
             ])
             ->assertForbidden();
 
+        // Inactive out-of-scope warehouse on store -> 403 for scoped user, 422 for global-access manager
+        $inactiveWarehouse = Warehouse::factory()->create(['code' => 'WH-OLD-01', 'is_active' => false]);
+        $this->actingAs($surabayaStaff)
+            ->postJson('/inventory/transfers', [
+                'source_warehouse_id' => $inactiveWarehouse->id,
+                'destination_warehouse_id' => $whSby->id,
+                'items' => [
+                    ['product_id' => $productA->id, 'quantity' => 5],
+                ],
+            ])
+            ->assertForbidden();
+
+        $manager = User::factory()->create(['is_active' => true, 'has_all_warehouse_access' => true]);
+        $manager->assignRole(SystemRole::OperationalManager->value);
+        $this->actingAs($manager)
+            ->postJson('/inventory/transfers', [
+                'source_warehouse_id' => $inactiveWarehouse->id,
+                'destination_warehouse_id' => $whSby->id,
+                'items' => [
+                    ['product_id' => $productA->id, 'quantity' => 5],
+                ],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['source_warehouse_id']);
+
         // Create a valid draft transfer for RBAC matrix
         $this->actingAs($jakartaStaff)
             ->post('/inventory/transfers', [
@@ -577,7 +632,7 @@ class StockTransferWorkflowTest extends TestCase
             ->assertRedirect();
         $transfer = StockTransfer::query()->firstOrFail();
 
-        // Out-of-scope source warehouse on update -> 403
+        // Out-of-scope source warehouse on update -> 403 (even with invalid payload)
         $this->actingAs($surabayaStaff)
             ->put("/inventory/transfers/{$transfer->id}", [
                 'source_warehouse_id' => $whJkt->id,
@@ -585,6 +640,13 @@ class StockTransferWorkflowTest extends TestCase
                 'items' => [
                     ['product_id' => $productA->id, 'quantity' => 2],
                 ],
+            ])
+            ->assertForbidden();
+        $this->actingAs($surabayaStaff)
+            ->putJson("/inventory/transfers/{$transfer->id}", [
+                'source_warehouse_id' => null,
+                'destination_warehouse_id' => null,
+                'items' => [],
             ])
             ->assertForbidden();
 
