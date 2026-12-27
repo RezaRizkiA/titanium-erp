@@ -33,7 +33,7 @@ Titanium ERP is designed as a **Single-Company Internal ERP** (non-SaaS): all op
 | **Module 1** | Core Foundation, RBAC, Company Profile & Forensic Audit Log | Completed & Verified | [PRD Spec](docs/specs/2026-12-22-module-1-core-foundation-design.md) |
 | **Module 2** | Master Data & Catalog (Warehouses, Categories, UoM, Products, Suppliers, Customers) | Completed & Verified | [PRD Spec](docs/specs/2026-12-27-module-2-master-data-design.md) |
 | **Module 3** | Inventory & Immutable Stock Ledger (Balances, Transfers, Opname, Stock Card) | Spec Approved & Plan Ready | [PRD Spec](docs/specs/2026-12-27-module-3-inventory-design.md) |
-| **Module 4** | Procurement / Procure-to-Pay (PO → Approval → Goods Receipt → Supplier AP) | Planned | — |
+| **Module 4** | Procurement / Procure-to-Pay (PO → Approval → Goods Receipt → 3-Way Matching Invoice & AP) | Spec Approved & Plan Ready | [PRD Spec](docs/specs/2026-12-27-module-4-procurement-design.md) |
 | **Module 5** | Sales / Order-to-Cash & Executive Dashboard (SO → Delivery Order → Invoice & AR) | Planned | — |
 
 ---
@@ -281,6 +281,7 @@ npm run format:check
 - [Module 1 PRD & Design Specification](docs/specs/2026-12-22-module-1-core-foundation-design.md) *(Bahasa Indonesia)*
 - [Module 2 PRD & Design Specification](docs/specs/2026-12-27-module-2-master-data-design.md) *(Bahasa Indonesia)*
 - [Module 3 PRD & Design Specification](docs/specs/2026-12-27-module-3-inventory-design.md) *(Bahasa Indonesia)*
+- [Module 4 PRD & Design Specification](docs/specs/2026-12-27-module-4-procurement-design.md) *(Bahasa Indonesia)*
 - [Agent Guidelines & Domain Invariants](AGENTS.md)
 
 ## License
