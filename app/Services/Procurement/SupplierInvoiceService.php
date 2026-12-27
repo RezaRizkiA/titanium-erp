@@ -37,7 +37,8 @@ class SupplierInvoiceService
                 $poItems = $this->lockPurchaseOrderItems($po);
 
                 $grIds = $this->normalizeGoodsReceiptIds($data['goods_receipt_ids'] ?? []);
-                $lockedGrs = $this->lockGoodsReceiptsByIds($grIds);
+                $this->assertGoodsReceiptsBelongToPurchaseOrderWithoutLock($po, $grIds);
+                $lockedGrs = $this->lockGoodsReceiptsByIds((int) $po->id, $grIds);
 
                 $this->assertGoodsReceiptsMatchable($po, $grIds, $lockedGrs, null);
 
@@ -119,10 +120,11 @@ class SupplierInvoiceService
 
                 $existingGrIds = $this->fetchAttachedGoodsReceiptIds((int) $invoice->id);
                 $newGrIds = $this->normalizeGoodsReceiptIds($data['goods_receipt_ids'] ?? []);
+                $this->assertGoodsReceiptsBelongToPurchaseOrderWithoutLock($po, $newGrIds);
                 $unionGrIds = array_values(array_unique(array_merge($existingGrIds, $newGrIds)));
                 sort($unionGrIds);
 
-                $lockedGrs = $this->lockGoodsReceiptsByIds($unionGrIds);
+                $lockedGrs = $this->lockGoodsReceiptsByIds((int) $po->id, $unionGrIds);
                 $lockedInvoice = $this->lockSupplierInvoice((int) $invoice->id);
 
                 if ($lockedInvoice->status !== SupplierInvoiceStatus::Draft) {
@@ -224,7 +226,7 @@ class SupplierInvoiceService
             $this->lockPurchaseOrderItems($po);
 
             $attachedGrIds = $this->fetchAttachedGoodsReceiptIds((int) $invoice->id);
-            $lockedGrs = $this->lockGoodsReceiptsByIds($attachedGrIds);
+            $lockedGrs = $this->lockGoodsReceiptsByIds((int) $po->id, $attachedGrIds);
             $lockedInvoice = $this->lockSupplierInvoice((int) $invoice->id);
 
             if ($lockedInvoice->status !== SupplierInvoiceStatus::Draft) {
@@ -279,7 +281,7 @@ class SupplierInvoiceService
                 $this->lockPurchaseOrderItems($po);
 
                 $attachedGrIds = $this->fetchAttachedGoodsReceiptIds((int) $invoice->id);
-                $lockedGrs = $this->lockGoodsReceiptsByIds($attachedGrIds);
+                $lockedGrs = $this->lockGoodsReceiptsByIds((int) $po->id, $attachedGrIds);
                 $lockedInvoice = $this->lockSupplierInvoice((int) $invoice->id);
 
                 if ($lockedInvoice->status !== SupplierInvoiceStatus::Draft) {
@@ -361,7 +363,7 @@ class SupplierInvoiceService
             $this->lockPurchaseOrderItems($po);
 
             $attachedGrIds = $this->fetchAttachedGoodsReceiptIds((int) $invoice->id);
-            $lockedGrs = $this->lockGoodsReceiptsByIds($attachedGrIds);
+            $lockedGrs = $this->lockGoodsReceiptsByIds((int) $po->id, $attachedGrIds);
             $lockedInvoice = $this->lockSupplierInvoice((int) $invoice->id);
 
             if ($lockedInvoice->status !== SupplierInvoiceStatus::Unpaid || bccomp((string) $lockedInvoice->paid_amount, '0', 2) !== 0) {
@@ -436,16 +438,54 @@ class SupplierInvoiceService
     }
 
     /**
+     * Reject non-existent or cross-PO goods receipt IDs without row locks to prevent lock-order inversion.
+     *
+     * @param  list<int>  $grIds
+     */
+    private function assertGoodsReceiptsBelongToPurchaseOrderWithoutLock(PurchaseOrder $po, array $grIds): void
+    {
+        if ($grIds === []) {
+            throw ValidationException::withMessages([
+                'goods_receipt_ids' => ['Select at least one posted goods receipt.'],
+            ]);
+        }
+
+        $rows = GoodsReceipt::query()
+            ->whereIn('id', $grIds)
+            ->get(['id', 'purchase_order_id', 'receipt_number'])
+            ->keyBy('id');
+
+        foreach ($grIds as $grId) {
+            $row = $rows->get($grId);
+
+            if ($row === null) {
+                throw ValidationException::withMessages([
+                    'goods_receipt_ids' => ["Goods receipt #{$grId} does not exist."],
+                ]);
+            }
+
+            if ((int) $row->purchase_order_id !== (int) $po->id) {
+                throw ValidationException::withMessages([
+                    'goods_receipt_ids' => ["Goods receipt {$row->receipt_number} does not belong to purchase order {$po->po_number}."],
+                ]);
+            }
+        }
+    }
+
+    /**
+     * Lock goods receipts belonging strictly to the given purchase order in ascending ID order.
+     *
      * @param  list<int>  $grIds
      * @return Collection<int, GoodsReceipt>
      */
-    private function lockGoodsReceiptsByIds(array $grIds): Collection
+    private function lockGoodsReceiptsByIds(int $purchaseOrderId, array $grIds): Collection
     {
         if ($grIds === []) {
             return new Collection;
         }
 
         return GoodsReceipt::query()
+            ->where('purchase_order_id', $purchaseOrderId)
             ->whereIn('id', $grIds)
             ->orderBy('id')
             ->lockForUpdate()

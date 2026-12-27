@@ -229,6 +229,10 @@ class SupplierInvoiceWorkflowTest extends TestCase
         $po = app(PurchaseOrderService::class)->closeShort($ctx['manager'], $po, 'Supplier out of stock for balance.');
         $this->assertSame(PurchaseOrderStatus::Closed, $po->status);
 
+        // Mutate supplier payment_terms_days after PO creation to verify invoice default due_date uses the PO snapshot (30 days, not 90).
+        $ctx['supplier1']->update(['payment_terms_days' => 90]);
+        $this->assertSame(30, (int) $po->fresh()->payment_terms_days);
+
         // Finance creates Draft Supplier Invoice linking [GR-1, GR-2] on closed PO with client price/total spoofing.
         $response = $this->actingAs($ctx['finance'])->post(route('procurement.supplier-invoices.store'), [
             'purchase_order_id' => $po->id,
@@ -880,7 +884,15 @@ class SupplierInvoiceWorkflowTest extends TestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors('goods_receipt_ids');
 
-        // GR from different PO rejected 422.
+        // GR from different PO rejected 422 without taking FOR UPDATE lock on goods_receipts (prevents lock-order inversion).
+        $grLockQueries = [];
+        DB::listen(function ($query) use (&$grLockQueries): void {
+            $sql = strtolower($query->sql);
+            if (str_contains($sql, 'from "goods_receipts"') && str_contains($sql, 'for update')) {
+                $grLockQueries[] = $query->sql;
+            }
+        });
+
         $this->actingAs($ctx['finance'])
             ->postJson(route('procurement.supplier-invoices.store'), [
                 'purchase_order_id' => $po1->id,
@@ -890,6 +902,194 @@ class SupplierInvoiceWorkflowTest extends TestCase
             ])
             ->assertStatus(422)
             ->assertJsonValidationErrors('goods_receipt_ids');
+
+        $this->assertSame([], $grLockQueries, 'Cross-PO GR must be rejected before acquiring FOR UPDATE lock on goods_receipts.');
+
+        // Also assert updateDraft rejects cross-PO GR without locking foreign goods_receipts rows.
+        $grPo1 = $this->createPostedGr($ctx['warehouse'], $po1, [
+            ['purchase_order_item_id' => $po1->items->first()->id, 'quantity' => 3],
+        ]);
+        $draftInv = app(SupplierInvoiceService::class)->createDraft($ctx['finance'], [
+            'purchase_order_id' => $po1->id,
+            'supplier_invoice_number' => 'SAFE-DRAFT-1',
+            'invoice_date' => now()->toDateString(),
+            'goods_receipt_ids' => [$grPo1->id],
+        ]);
+
+        $grLockQueries = [];
+        $this->actingAs($ctx['finance'])
+            ->putJson(route('procurement.supplier-invoices.update', $draftInv), [
+                'supplier_invoice_number' => 'SAFE-DRAFT-1',
+                'invoice_date' => now()->toDateString(),
+                'due_date' => now()->addDays(30)->toDateString(),
+                'goods_receipt_ids' => [$grPo2->id],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('goods_receipt_ids');
+
+        $this->assertSame([], $grLockQueries, 'Cross-PO GR on updateDraft must be rejected before acquiring FOR UPDATE lock on goods_receipts.');
+    }
+
+    public function test_edit_draft_gr_sync_releases_previous_gr_cancel_draft_allows_number_reuse_and_inertia_pages_render(): void
+    {
+        $ctx = $this->seedContext();
+        $today = now()->toDateString();
+
+        $po = $this->createApprovedPo(
+            $ctx['purchasing'],
+            $ctx['manager'],
+            $ctx['supplier1'],
+            $ctx['whJkt'],
+            [['product_id' => $ctx['productA']->id, 'ordered_qty' => 10, 'unit_price' => '100000.00']],
+            '11.00',
+            $today,
+        );
+        $poItem = $po->items->first();
+
+        $gr1 = $this->createPostedGr($ctx['warehouse'], $po, [
+            ['purchase_order_item_id' => $poItem->id, 'quantity' => 4],
+        ], $today, 'SJ-EDIT-1');
+        $gr2 = $this->createPostedGr($ctx['warehouse'], $po, [
+            ['purchase_order_item_id' => $poItem->id, 'quantity' => 6],
+        ], $today, 'SJ-EDIT-2');
+
+        // Draft Invoice 1 claims GR-1 with 'EDIT/001'.
+        $inv1 = app(SupplierInvoiceService::class)->createDraft($ctx['finance'], [
+            'purchase_order_id' => $po->id,
+            'supplier_invoice_number' => 'EDIT/001',
+            'invoice_date' => $today,
+            'goods_receipt_ids' => [$gr1->id],
+        ]);
+
+        // GET create prefill lists only unbilled GR-2 (GR-1 is claimed by inv1).
+        $this->actingAs($ctx['finance'])
+            ->get(route('procurement.supplier-invoices.create', ['purchase_order_id' => $po->id]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('procurement/supplier-invoices/Create')
+                ->where('selectedPurchaseOrderId', $po->id)
+                ->has('purchaseOrders', 1)
+                ->has('purchaseOrders.0.goods_receipts', 1)
+                ->where('purchaseOrders.0.goods_receipts.0.id', $gr2->id)
+            );
+
+        // GET show renders aggregated lines and active claim pivot.
+        $this->actingAs($ctx['finance'])
+            ->get(route('procurement.supplier-invoices.show', $inv1))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('procurement/supplier-invoices/Show')
+                ->where('invoice.id', $inv1->id)
+                ->where('invoice.is_overdue', false)
+                ->where('invoice.balance_due', '444000.00')
+                ->has('invoice.items', 1)
+                ->has('invoice.goods_receipts', 1)
+                ->where('invoice.goods_receipts.0.id', $gr1->id)
+                ->where('invoice.goods_receipts.0.is_active_claim', true)
+            );
+
+        // GET edit exposes both currently claimed GR-1 and unbilled GR-2 with selected_gr_ids=[gr1.id].
+        $this->actingAs($ctx['finance'])
+            ->get(route('procurement.supplier-invoices.edit', $inv1))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('procurement/supplier-invoices/Edit')
+                ->where('invoice.id', $inv1->id)
+                ->where('invoice.selected_gr_ids', [$gr1->id])
+                ->has('invoice.purchase_order.goods_receipts', 2)
+            );
+
+        // Edit Draft swaps claim from GR-1 to GR-2, releasing GR-1.
+        $this->actingAs($ctx['finance'])
+            ->put(route('procurement.supplier-invoices.update', $inv1), [
+                'supplier_invoice_number' => 'EDIT/001',
+                'invoice_date' => $today,
+                'due_date' => now()->addDays(30)->toDateString(),
+                'goods_receipt_ids' => [$gr2->id],
+                'notes' => 'Swapped to GR-2.',
+            ])
+            ->assertRedirect(route('procurement.supplier-invoices.show', $inv1));
+
+        $this->assertFalse($gr1->fresh()->hasActiveInvoiceClaim());
+        $this->assertTrue($gr2->fresh()->hasActiveInvoiceClaim());
+        $this->assertDatabaseMissing('supplier_invoice_goods_receipts', [
+            'supplier_invoice_id' => $inv1->id,
+            'goods_receipt_id' => $gr1->id,
+        ]);
+        $this->assertDatabaseHas('supplier_invoice_goods_receipts', [
+            'supplier_invoice_id' => $inv1->id,
+            'goods_receipt_id' => $gr2->id,
+            'is_active_claim' => true,
+        ]);
+
+        // Released GR-1 can now be claimed by Draft Invoice 2.
+        $this->actingAs($ctx['finance'])
+            ->post(route('procurement.supplier-invoices.store'), [
+                'purchase_order_id' => $po->id,
+                'supplier_invoice_number' => 'EDIT/002',
+                'invoice_date' => $today,
+                'goods_receipt_ids' => [$gr1->id],
+            ])
+            ->assertRedirect();
+
+        $inv2 = SupplierInvoice::query()->where('supplier_invoice_number', 'EDIT/002')->firstOrFail();
+
+        // Cancel Draft Invoice 2 releases GR-1 so Manager can cancel-posted GR-1.
+        $this->actingAs($ctx['finance'])
+            ->post(route('procurement.supplier-invoices.cancel', $inv2))
+            ->assertRedirect(route('procurement.supplier-invoices.show', $inv2));
+
+        $this->actingAs($ctx['manager'])
+            ->post(route('procurement.goods-receipts.cancel-posted', $gr1), [
+                'cancellation_reason' => 'Released after Edit Draft swap and Draft 2 cancellation.',
+            ])
+            ->assertRedirect(route('procurement.goods-receipts.show', $gr1));
+
+        $this->assertSame(GoodsReceiptStatus::Cancelled, $gr1->fresh()->status);
+
+        // Case-insensitive 'edit/001' is blocked while Draft Invoice 1 is active, then allowed after Cancel Draft Invoice 1.
+        $gr3 = $this->createPostedGr($ctx['warehouse'], $po, [
+            ['purchase_order_item_id' => $poItem->id, 'quantity' => 2],
+        ], $today, 'SJ-EDIT-3');
+
+        $this->actingAs($ctx['finance'])
+            ->postJson(route('procurement.supplier-invoices.store'), [
+                'purchase_order_id' => $po->id,
+                'supplier_invoice_number' => 'edit/001',
+                'invoice_date' => $today,
+                'goods_receipt_ids' => [$gr3->id],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('supplier_invoice_number');
+
+        $this->actingAs($ctx['finance'])
+            ->post(route('procurement.supplier-invoices.cancel', $inv1), [
+                'cancellation_reason' => 'Releasing invoice number and GR-2.',
+            ])
+            ->assertRedirect(route('procurement.supplier-invoices.show', $inv1));
+
+        $this->actingAs($ctx['finance'])
+            ->get(route('procurement.supplier-invoices.show', $inv1))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('invoice.status', 'cancelled')
+                ->where('invoice.goods_receipts.0.is_active_claim', false)
+            );
+
+        $this->actingAs($ctx['finance'])
+            ->post(route('procurement.supplier-invoices.store'), [
+                'purchase_order_id' => $po->id,
+                'supplier_invoice_number' => 'edit/001',
+                'invoice_date' => $today,
+                'goods_receipt_ids' => [$gr2->id],
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('supplier_invoices', [
+            'supplier_id' => $ctx['supplier1']->id,
+            'supplier_invoice_number' => 'edit/001',
+            'status' => SupplierInvoiceStatus::Draft->value,
+        ]);
     }
 
     private function expectQueryException(callable $callback): void
