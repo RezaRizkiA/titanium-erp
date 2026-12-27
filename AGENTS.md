@@ -26,7 +26,7 @@ Build **strictly one module at a time** (PRD Spec $\rightarrow$ Implementation P
 3. **Module 3 — Inventory & Immutable Stock Ledger**
    - **Spec (Approved):** `docs/specs/2026-12-27-module-3-inventory-design.md`
    - **Plan (Ready):** `docs/plans/2026-12-27-module-3-inventory.md`
-   - **Status:** Spec Approved & Plan Ready (`0/7` tasks completed).  
+   - **Status:** Completed (`7/7` tasks completed & verified).  
    Per-warehouse stock balances, Inter-Warehouse Stock Transfers, Stock Opname adjustments, and append-only Stock Card (`stock_movements`).
 4. **Module 4 — Procurement (Procure-to-Pay)**
    - **Spec (Approved):** `docs/specs/2026-12-27-module-4-procurement-design.md`

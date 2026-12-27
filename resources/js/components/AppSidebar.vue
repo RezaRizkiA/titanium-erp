@@ -6,8 +6,12 @@ import { usePermission } from '@/composables/usePermission';
 import { type NavItem } from '@/types';
 import { Link } from '@inertiajs/vue3';
 import {
+    ArrowLeftRight,
+    BookOpen,
+    Boxes,
     Briefcase,
     Building2,
+    ClipboardCheck,
     LayoutGrid,
     Package,
     Scale,
@@ -30,6 +34,44 @@ const mainNavItems: NavItem[] = [
         icon: LayoutGrid,
     },
 ];
+
+const inventoryNavItems = computed<NavItem[]>(() => {
+    const items: NavItem[] = [];
+
+    if (can('inventory-stocks.view')) {
+        items.push({
+            title: 'Stock Balances',
+            href: '/inventory/stocks',
+            icon: Boxes,
+        });
+    }
+
+    if (can('stock-movements.view')) {
+        items.push({
+            title: 'Stock Card',
+            href: '/inventory/stock-movements',
+            icon: BookOpen,
+        });
+    }
+
+    if (can('stock-transfers.view')) {
+        items.push({
+            title: 'Stock Transfers',
+            href: '/inventory/transfers',
+            icon: ArrowLeftRight,
+        });
+    }
+
+    if (can('stock-opnames.view')) {
+        items.push({
+            title: 'Stock Opnames',
+            href: '/inventory/stock-opnames',
+            icon: ClipboardCheck,
+        });
+    }
+
+    return items;
+});
 
 const masterNavItems = computed<NavItem[]>(() => {
     const items: NavItem[] = [];
@@ -140,6 +182,7 @@ const adminNavItems = computed<NavItem[]>(() => {
 
         <SidebarContent>
             <NavMain title="Platform" :items="mainNavItems" />
+            <NavMain v-if="inventoryNavItems.length > 0" title="Inventory" :items="inventoryNavItems" />
             <NavMain v-if="masterNavItems.length > 0" title="Master Data" :items="masterNavItems" />
             <NavMain v-if="adminNavItems.length > 0" title="Administration" :items="adminNavItems" />
         </SidebarContent>
