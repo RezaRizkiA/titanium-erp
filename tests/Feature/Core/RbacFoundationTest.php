@@ -55,7 +55,7 @@ class RbacFoundationTest extends TestCase
     {
         $this->seed(RoleAndPermissionSeeder::class);
 
-        $this->assertCount(27, SystemPermission::cases());
+        $this->assertCount(37, SystemPermission::cases());
 
         $grouped = SystemPermission::grouped();
         $this->assertSame(
@@ -70,6 +70,10 @@ class RbacFoundationTest extends TestCase
                 'Products',
                 'Suppliers',
                 'Customers',
+                'Inventory Stocks',
+                'Stock Movements',
+                'Stock Transfers',
+                'Stock Opnames',
             ],
             array_keys($grouped),
         );
@@ -172,5 +176,94 @@ class RbacFoundationTest extends TestCase
         $this->assertFalse($finance->can(SystemPermission::CustomersUpdate->value));
         $this->assertFalse($finance->can(SystemPermission::CategoriesView->value));
         $this->assertFalse($finance->can(SystemPermission::UomsView->value));
+    }
+
+    public function test_module_3_permissions_and_default_role_matrix_match_spec(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $this->assertCount(37, SystemPermission::cases());
+        $this->assertArrayHasKey('Inventory Stocks', SystemPermission::grouped());
+        $this->assertArrayHasKey('Stock Movements', SystemPermission::grouped());
+        $this->assertArrayHasKey('Stock Transfers', SystemPermission::grouped());
+        $this->assertArrayHasKey('Stock Opnames', SystemPermission::grouped());
+
+        $superAdmin = User::factory()->create();
+        $superAdmin->assignRole(SystemRole::SuperAdmin->value);
+        $this->assertTrue(Gate::forUser($superAdmin)->allows(SystemPermission::InventoryStocksView->value));
+        $this->assertTrue(Gate::forUser($superAdmin)->allows(SystemPermission::StockMovementsView->value));
+        $this->assertTrue(Gate::forUser($superAdmin)->allows(SystemPermission::StockTransfersView->value));
+        $this->assertTrue(Gate::forUser($superAdmin)->allows(SystemPermission::StockTransfersCreate->value));
+        $this->assertTrue(Gate::forUser($superAdmin)->allows(SystemPermission::StockTransfersShip->value));
+        $this->assertTrue(Gate::forUser($superAdmin)->allows(SystemPermission::StockTransfersReceive->value));
+        $this->assertTrue(Gate::forUser($superAdmin)->allows(SystemPermission::StockTransfersCancelInTransit->value));
+        $this->assertTrue(Gate::forUser($superAdmin)->allows(SystemPermission::StockOpnamesView->value));
+        $this->assertTrue(Gate::forUser($superAdmin)->allows(SystemPermission::StockOpnamesCreate->value));
+        $this->assertTrue(Gate::forUser($superAdmin)->allows(SystemPermission::StockOpnamesApprove->value));
+
+        $manager = User::factory()->create();
+        $manager->assignRole(SystemRole::OperationalManager->value);
+        $this->assertTrue($manager->can(SystemPermission::InventoryStocksView->value));
+        $this->assertTrue($manager->can(SystemPermission::StockMovementsView->value));
+        $this->assertTrue($manager->can(SystemPermission::StockTransfersView->value));
+        $this->assertTrue($manager->can(SystemPermission::StockTransfersCreate->value));
+        $this->assertTrue($manager->can(SystemPermission::StockTransfersShip->value));
+        $this->assertTrue($manager->can(SystemPermission::StockTransfersReceive->value));
+        $this->assertTrue($manager->can(SystemPermission::StockTransfersCancelInTransit->value));
+        $this->assertTrue($manager->can(SystemPermission::StockOpnamesView->value));
+        $this->assertTrue($manager->can(SystemPermission::StockOpnamesCreate->value));
+        $this->assertTrue($manager->can(SystemPermission::StockOpnamesApprove->value));
+
+        $warehouse = User::factory()->create();
+        $warehouse->assignRole(SystemRole::Warehouse->value);
+        $this->assertTrue($warehouse->can(SystemPermission::InventoryStocksView->value));
+        $this->assertTrue($warehouse->can(SystemPermission::StockMovementsView->value));
+        $this->assertTrue($warehouse->can(SystemPermission::StockTransfersView->value));
+        $this->assertTrue($warehouse->can(SystemPermission::StockTransfersCreate->value));
+        $this->assertTrue($warehouse->can(SystemPermission::StockTransfersShip->value));
+        $this->assertTrue($warehouse->can(SystemPermission::StockTransfersReceive->value));
+        $this->assertTrue($warehouse->can(SystemPermission::StockOpnamesView->value));
+        $this->assertTrue($warehouse->can(SystemPermission::StockOpnamesCreate->value));
+        $this->assertFalse($warehouse->can(SystemPermission::StockTransfersCancelInTransit->value));
+        $this->assertFalse($warehouse->can(SystemPermission::StockOpnamesApprove->value));
+
+        $purchasing = User::factory()->create();
+        $purchasing->assignRole(SystemRole::Purchasing->value);
+        $this->assertTrue($purchasing->can(SystemPermission::InventoryStocksView->value));
+        $this->assertTrue($purchasing->can(SystemPermission::StockMovementsView->value));
+        $this->assertTrue($purchasing->can(SystemPermission::StockTransfersView->value));
+        $this->assertFalse($purchasing->can(SystemPermission::StockTransfersCreate->value));
+        $this->assertFalse($purchasing->can(SystemPermission::StockTransfersShip->value));
+        $this->assertFalse($purchasing->can(SystemPermission::StockTransfersReceive->value));
+        $this->assertFalse($purchasing->can(SystemPermission::StockTransfersCancelInTransit->value));
+        $this->assertFalse($purchasing->can(SystemPermission::StockOpnamesView->value));
+        $this->assertFalse($purchasing->can(SystemPermission::StockOpnamesCreate->value));
+        $this->assertFalse($purchasing->can(SystemPermission::StockOpnamesApprove->value));
+
+        $sales = User::factory()->create();
+        $sales->assignRole(SystemRole::Sales->value);
+        $this->assertTrue($sales->can(SystemPermission::InventoryStocksView->value));
+        $this->assertFalse($sales->can(SystemPermission::StockMovementsView->value));
+        $this->assertFalse($sales->can(SystemPermission::StockTransfersView->value));
+        $this->assertFalse($sales->can(SystemPermission::StockTransfersCreate->value));
+        $this->assertFalse($sales->can(SystemPermission::StockTransfersShip->value));
+        $this->assertFalse($sales->can(SystemPermission::StockTransfersReceive->value));
+        $this->assertFalse($sales->can(SystemPermission::StockTransfersCancelInTransit->value));
+        $this->assertFalse($sales->can(SystemPermission::StockOpnamesView->value));
+        $this->assertFalse($sales->can(SystemPermission::StockOpnamesCreate->value));
+        $this->assertFalse($sales->can(SystemPermission::StockOpnamesApprove->value));
+
+        $finance = User::factory()->create();
+        $finance->assignRole(SystemRole::Finance->value);
+        $this->assertTrue($finance->can(SystemPermission::InventoryStocksView->value));
+        $this->assertTrue($finance->can(SystemPermission::StockMovementsView->value));
+        $this->assertTrue($finance->can(SystemPermission::StockTransfersView->value));
+        $this->assertTrue($finance->can(SystemPermission::StockOpnamesView->value));
+        $this->assertFalse($finance->can(SystemPermission::StockTransfersCreate->value));
+        $this->assertFalse($finance->can(SystemPermission::StockTransfersShip->value));
+        $this->assertFalse($finance->can(SystemPermission::StockTransfersReceive->value));
+        $this->assertFalse($finance->can(SystemPermission::StockTransfersCancelInTransit->value));
+        $this->assertFalse($finance->can(SystemPermission::StockOpnamesCreate->value));
+        $this->assertFalse($finance->can(SystemPermission::StockOpnamesApprove->value));
     }
 }

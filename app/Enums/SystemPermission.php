@@ -39,6 +39,19 @@ enum SystemPermission: string
     case CustomersUpdate = 'customers.update';
     case CustomersManageCredit = 'customers.manage-credit';
 
+    case InventoryStocksView = 'inventory-stocks.view';
+    case StockMovementsView = 'stock-movements.view';
+
+    case StockTransfersView = 'stock-transfers.view';
+    case StockTransfersCreate = 'stock-transfers.create';
+    case StockTransfersShip = 'stock-transfers.ship';
+    case StockTransfersReceive = 'stock-transfers.receive';
+    case StockTransfersCancelInTransit = 'stock-transfers.cancel-in-transit';
+
+    case StockOpnamesView = 'stock-opnames.view';
+    case StockOpnamesCreate = 'stock-opnames.create';
+    case StockOpnamesApprove = 'stock-opnames.approve';
+
     /** @return list<string> */
     public static function values(): array
     {
@@ -95,6 +108,24 @@ enum SystemPermission: string
                 ['name' => self::CustomersCreate->value, 'label' => 'Create Customers'],
                 ['name' => self::CustomersUpdate->value, 'label' => 'Update Customer Basic Profile & Toggle Status'],
                 ['name' => self::CustomersManageCredit->value, 'label' => 'Manage Customer Credit Limit & Payment Terms'],
+            ],
+            'Inventory Stocks' => [
+                ['name' => self::InventoryStocksView->value, 'label' => 'View Stock Balances & Valuation'],
+            ],
+            'Stock Movements' => [
+                ['name' => self::StockMovementsView->value, 'label' => 'View Stock Card (Movements)'],
+            ],
+            'Stock Transfers' => [
+                ['name' => self::StockTransfersView->value, 'label' => 'View Stock Transfers'],
+                ['name' => self::StockTransfersCreate->value, 'label' => 'Create, Edit & Cancel Draft Transfers'],
+                ['name' => self::StockTransfersShip->value, 'label' => 'Ship Stock Transfers'],
+                ['name' => self::StockTransfersReceive->value, 'label' => 'Receive Stock Transfers'],
+                ['name' => self::StockTransfersCancelInTransit->value, 'label' => 'Cancel In-Transit Stock Transfers'],
+            ],
+            'Stock Opnames' => [
+                ['name' => self::StockOpnamesView->value, 'label' => 'View Stock Opnames'],
+                ['name' => self::StockOpnamesCreate->value, 'label' => 'Create, Edit, Cancel & Submit Stock Opnames'],
+                ['name' => self::StockOpnamesApprove->value, 'label' => 'Approve & Reject Stock Opnames'],
             ],
         ];
     }

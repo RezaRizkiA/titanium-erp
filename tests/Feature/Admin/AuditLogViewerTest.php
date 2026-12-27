@@ -83,7 +83,7 @@ class AuditLogViewerTest extends TestCase
                 ->component('admin/audit-logs/Index')
                 ->has('logs.data', 3)
                 ->has('users')
-                ->where('categories', ['User', 'Role', 'CompanyProfile', 'Auth', 'Warehouse', 'Category', 'Uom', 'Product', 'Supplier', 'Customer'])
+                ->where('categories', ['User', 'Role', 'CompanyProfile', 'Auth', 'Warehouse', 'Category', 'Uom', 'Product', 'Supplier', 'Customer', 'StockTransfer', 'StockOpname'])
                 ->where('logs.data.0.causer_name', 'System')
             );
 
