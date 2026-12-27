@@ -31,7 +31,7 @@ Build **strictly one module at a time** (PRD Spec $\rightarrow$ Implementation P
 4. **Module 4 — Procurement (Procure-to-Pay)**
    - **Spec (Approved):** `docs/specs/2026-12-27-module-4-procurement-design.md`
    - **Plan (Ready):** `docs/plans/2026-12-27-module-4-procurement.md`
-   - **Status:** Spec Approved & Plan Ready (`0/7` tasks completed).  
+   - **Status:** Completed (`7/7` tasks completed & verified).  
    Purchase Order (PO) $\rightarrow$ Manager Approval $\rightarrow$ Goods Receipt (increases stock) $\rightarrow$ Supplier Invoice (Strict 3-Way Matching) & Accounts Payable (AP) Payments.
 5. **Module 5 — Sales (Order-to-Cash) & Executive Dashboard** *(Pending)*  
    Sales Order (SO) with stock/credit check $\rightarrow$ Delivery Order (deducts stock) $\rightarrow$ Sales Invoice & Accounts Receivable (AR) payments $\rightarrow$ Executive summary dashboard.

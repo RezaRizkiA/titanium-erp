@@ -12,11 +12,15 @@ import {
     Briefcase,
     Building2,
     ClipboardCheck,
+    CreditCard,
     LayoutGrid,
     Package,
+    PackageCheck,
+    Receipt,
     Scale,
     ScrollText,
     ShieldCheck,
+    ShoppingCart,
     Tags,
     Truck,
     Users,
@@ -67,6 +71,44 @@ const inventoryNavItems = computed<NavItem[]>(() => {
             title: 'Stock Opnames',
             href: '/inventory/stock-opnames',
             icon: ClipboardCheck,
+        });
+    }
+
+    return items;
+});
+
+const procurementNavItems = computed<NavItem[]>(() => {
+    const items: NavItem[] = [];
+
+    if (can('purchase-orders.view')) {
+        items.push({
+            title: 'Purchase Orders',
+            href: '/procurement/purchase-orders',
+            icon: ShoppingCart,
+        });
+    }
+
+    if (can('goods-receipts.view')) {
+        items.push({
+            title: 'Goods Receipts',
+            href: '/procurement/goods-receipts',
+            icon: PackageCheck,
+        });
+    }
+
+    if (can('supplier-invoices.view')) {
+        items.push({
+            title: 'Supplier Invoices',
+            href: '/procurement/supplier-invoices',
+            icon: Receipt,
+        });
+    }
+
+    if (can('supplier-payments.view')) {
+        items.push({
+            title: 'Supplier Payments',
+            href: '/procurement/supplier-payments',
+            icon: CreditCard,
         });
     }
 
@@ -183,6 +225,7 @@ const adminNavItems = computed<NavItem[]>(() => {
         <SidebarContent>
             <NavMain title="Platform" :items="mainNavItems" />
             <NavMain v-if="inventoryNavItems.length > 0" title="Inventory" :items="inventoryNavItems" />
+            <NavMain v-if="procurementNavItems.length > 0" title="Procurement" :items="procurementNavItems" />
             <NavMain v-if="masterNavItems.length > 0" title="Master Data" :items="masterNavItems" />
             <NavMain v-if="adminNavItems.length > 0" title="Administration" :items="adminNavItems" />
         </SidebarContent>

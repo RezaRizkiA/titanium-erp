@@ -2,22 +2,30 @@
 
 namespace Tests\Feature\Core;
 
+use App\Enums\GoodsReceiptStatus;
+use App\Enums\PurchaseOrderStatus;
 use App\Enums\StockMovementType;
 use App\Enums\StockOpnameStatus;
 use App\Enums\StockOpnameType;
 use App\Enums\StockTransferStatus;
+use App\Enums\SupplierInvoiceStatus;
+use App\Enums\SupplierPaymentStatus;
 use App\Enums\SystemPermission;
 use App\Enums\SystemRole;
 use App\Models\Category;
 use App\Models\CompanyProfile;
 use App\Models\Customer;
+use App\Models\GoodsReceipt;
 use App\Models\InventoryStock;
 use App\Models\Product;
+use App\Models\PurchaseOrder;
 use App\Models\Role;
 use App\Models\StockMovement;
 use App\Models\StockOpname;
 use App\Models\StockTransfer;
 use App\Models\Supplier;
+use App\Models\SupplierInvoice;
+use App\Models\SupplierInvoicePayment;
 use App\Models\Uom;
 use App\Models\User;
 use App\Models\Warehouse;
@@ -374,5 +382,150 @@ class PortfolioDemoSeederTest extends TestCase
         $this->seed(DatabaseSeeder::class);
         $this->assertSame('TRF-20261227-0005', $generator->generate('TRF', $demoDate));
         $this->assertSame('OPN-20261227-0006', $generator->generate('OPN', $demoDate));
+    }
+
+    public function test_database_seeder_seeds_module_4_procurement_workflows_idempotently(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $firstCounts = [
+            'purchase_orders' => PurchaseOrder::query()->count(),
+            'goods_receipts' => GoodsReceipt::query()->count(),
+            'supplier_invoices' => SupplierInvoice::query()->count(),
+            'supplier_payments' => SupplierInvoicePayment::query()->count(),
+            'inventory_stocks' => InventoryStock::query()->count(),
+            'stock_movements' => StockMovement::query()->count(),
+        ];
+
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertSame($firstCounts, [
+            'purchase_orders' => PurchaseOrder::query()->count(),
+            'goods_receipts' => GoodsReceipt::query()->count(),
+            'supplier_invoices' => SupplierInvoice::query()->count(),
+            'supplier_payments' => SupplierInvoicePayment::query()->count(),
+            'inventory_stocks' => InventoryStock::query()->count(),
+            'stock_movements' => StockMovement::query()->count(),
+        ]);
+
+        $this->assertSame(6, PurchaseOrder::query()->count());
+        $this->assertSame(4, GoodsReceipt::query()->count());
+        $this->assertSame(3, SupplierInvoice::query()->count());
+        $this->assertSame(2, SupplierInvoicePayment::query()->count());
+
+        $sup1 = Supplier::query()->where('code', 'SUP-001')->firstOrFail();
+        $sup2 = Supplier::query()->where('code', 'SUP-002')->firstOrFail();
+        $sup3 = Supplier::query()->where('code', 'SUP-003')->firstOrFail();
+        $jkt = Warehouse::query()->where('code', 'WH-JKT-01')->firstOrFail();
+        $sby = Warehouse::query()->where('code', 'WH-SBY-01')->firstOrFail();
+        $purchasing = User::query()->where('email', 'purchasing@titanium-erp.test')->firstOrFail();
+
+        // PO-1: received (SUP-001, WH-JKT-01, tax_rate=11.00) -> 1 posted GR -> 1 paid invoice -> 1 posted full payment
+        $po1 = PurchaseOrder::query()
+            ->with(['items', 'goodsReceipts', 'supplierInvoices.payments'])
+            ->where('status', PurchaseOrderStatus::Received)
+            ->firstOrFail();
+        $this->assertSame($sup1->id, $po1->supplier_id);
+        $this->assertSame($jkt->id, $po1->warehouse_id);
+        $this->assertSame('11.00', bcadd((string) $po1->tax_rate, '0', 2));
+        $this->assertCount(1, $po1->goodsReceipts);
+        $this->assertSame(GoodsReceiptStatus::Posted, $po1->goodsReceipts->first()->status);
+        $this->assertCount(1, $po1->supplierInvoices);
+        $po1Invoice = $po1->supplierInvoices->first();
+        $this->assertSame(SupplierInvoiceStatus::Paid, $po1Invoice->status);
+        $this->assertSame(
+            bcadd((string) $po1Invoice->grand_total, '0', 2),
+            bcadd((string) $po1Invoice->paid_amount, '0', 2),
+        );
+        $this->assertCount(1, $po1Invoice->payments);
+        $this->assertSame(SupplierPaymentStatus::Posted, $po1Invoice->payments->first()->status);
+
+        // PO-2: partially_received (SUP-002, WH-SBY-01, tax_rate=11.00) -> 2 posted GRs:
+        // GR-1 billed to partially_paid & overdue invoice (~40% paid); GR-2 unbilled
+        $po2 = PurchaseOrder::query()
+            ->with(['items', 'goodsReceipts' => fn ($q) => $q->orderBy('id'), 'supplierInvoices.payments'])
+            ->where('status', PurchaseOrderStatus::PartiallyReceived)
+            ->firstOrFail();
+        $this->assertSame($sup2->id, $po2->supplier_id);
+        $this->assertSame($sby->id, $po2->warehouse_id);
+        $this->assertSame('11.00', bcadd((string) $po2->tax_rate, '0', 2));
+        $this->assertCount(2, $po2->goodsReceipts);
+        $this->assertTrue($po2->goodsReceipts->every(fn (GoodsReceipt $gr): bool => $gr->status === GoodsReceiptStatus::Posted));
+        $this->assertSame(1, $po2->goodsReceipts->filter(fn (GoodsReceipt $gr): bool => $gr->hasActiveInvoiceClaim())->count());
+        $this->assertSame(1, $po2->goodsReceipts->filter(fn (GoodsReceipt $gr): bool => ! $gr->hasActiveInvoiceClaim())->count());
+
+        $this->assertCount(1, $po2->supplierInvoices);
+        $po2Invoice = $po2->supplierInvoices->first();
+        $this->assertSame(SupplierInvoiceStatus::PartiallyPaid, $po2Invoice->status);
+        $this->assertTrue($po2Invoice->is_overdue);
+        $this->assertTrue($po2Invoice->due_date->lt(today()));
+        $this->assertGreaterThan(0, (float) $po2Invoice->paid_amount);
+        $this->assertLessThan((float) $po2Invoice->grand_total, (float) $po2Invoice->paid_amount);
+        $this->assertCount(1, $po2Invoice->payments);
+        $this->assertSame(SupplierPaymentStatus::Posted, $po2Invoice->payments->first()->status);
+
+        // PO-3: approved (SUP-003, WH-JKT-01, received_qty = 0)
+        $po3 = PurchaseOrder::query()
+            ->with('items')
+            ->where('status', PurchaseOrderStatus::Approved)
+            ->firstOrFail();
+        $this->assertSame($sup3->id, $po3->supplier_id);
+        $this->assertSame($jkt->id, $po3->warehouse_id);
+        $this->assertSame(0, (int) $po3->items->sum('received_qty'));
+
+        // PO-4: pending_approval created by purchasing@titanium-erp.test
+        $po4 = PurchaseOrder::query()
+            ->where('status', PurchaseOrderStatus::PendingApproval)
+            ->firstOrFail();
+        $this->assertSame($purchasing->id, $po4->created_by);
+
+        // PO-5: closed (SUP-001, WH-JKT-01, tax_rate=0.00) -> 1 partial posted GR -> 1 unpaid invoice
+        $po5 = PurchaseOrder::query()
+            ->with(['items', 'goodsReceipts', 'supplierInvoices.payments'])
+            ->where('status', PurchaseOrderStatus::Closed)
+            ->firstOrFail();
+        $this->assertSame($sup1->id, $po5->supplier_id);
+        $this->assertSame($jkt->id, $po5->warehouse_id);
+        $this->assertSame('0.00', bcadd((string) $po5->tax_rate, '0', 2));
+        $this->assertLessThan((int) $po5->items->sum('ordered_qty'), (int) $po5->items->sum('received_qty'));
+        $this->assertCount(1, $po5->goodsReceipts);
+        $this->assertSame(GoodsReceiptStatus::Posted, $po5->goodsReceipts->first()->status);
+        $this->assertCount(1, $po5->supplierInvoices);
+        $po5Invoice = $po5->supplierInvoices->first();
+        $this->assertSame(SupplierInvoiceStatus::Unpaid, $po5Invoice->status);
+        $this->assertSame('0.00', bcadd((string) $po5Invoice->paid_amount, '0', 2));
+        $this->assertCount(0, $po5Invoice->payments);
+
+        // PO-6: draft created by purchasing@titanium-erp.test
+        $po6 = PurchaseOrder::query()
+            ->where('status', PurchaseOrderStatus::Draft)
+            ->firstOrFail();
+        $this->assertSame($purchasing->id, $po6->created_by);
+
+        // Cross-module reconciliation: InventoryStock matches SUM(stock_movements.quantity_delta)
+        foreach (InventoryStock::query()->get() as $stock) {
+            $ledgerSum = (int) StockMovement::query()
+                ->where('warehouse_id', $stock->warehouse_id)
+                ->where('product_id', $stock->product_id)
+                ->sum('quantity_delta');
+            $this->assertSame(
+                $ledgerSum,
+                (int) $stock->qty_on_hand,
+                "InventoryStock reconciliation failed for warehouse {$stock->warehouse_id}, product {$stock->product_id}.",
+            );
+        }
+
+        // Cross-module reconciliation: SupplierInvoice.paid_amount matches SUM(posted payments)
+        foreach (SupplierInvoice::query()->get() as $invoice) {
+            $postedSum = (string) (SupplierInvoicePayment::query()
+                ->where('supplier_invoice_id', $invoice->id)
+                ->where('status', SupplierPaymentStatus::Posted->value)
+                ->sum('amount') ?? '0');
+            $this->assertSame(
+                bcadd($postedSum, '0', 2),
+                bcadd((string) $invoice->paid_amount, '0', 2),
+                "SupplierInvoice reconciliation failed for invoice {$invoice->invoice_number}.",
+            );
+        }
     }
 }
