@@ -350,11 +350,22 @@ class StockBalanceViewerTest extends TestCase
             ->get("/inventory/stocks?warehouse_id={$whSby->id}")
             ->assertForbidden();
 
-        // Non-numeric or out-of-range PostgreSQL bigint query params must not 500
+        // Non-numeric, out-of-range PostgreSQL bigint, and array query params must not 500
         $this->actingAs($whStaff)
             ->get('/inventory/stocks?warehouse_id=abc&category_id=999999999999999999999999&stock_status=invalid')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.warehouse_id', '')
+                ->where('filters.category_id', '')
+                ->where('filters.stock_status', 'all')
+                ->has('stocks.data', 1)
+            );
+
+        $this->actingAs($whStaff)
+            ->get('/inventory/stocks?warehouse_id[]=1&category_id[]=1&search[]=x&stock_status[]=low_stock')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.search', '')
                 ->where('filters.warehouse_id', '')
                 ->where('filters.category_id', '')
                 ->where('filters.stock_status', 'all')
