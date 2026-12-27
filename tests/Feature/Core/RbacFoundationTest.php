@@ -55,7 +55,7 @@ class RbacFoundationTest extends TestCase
     {
         $this->seed(RoleAndPermissionSeeder::class);
 
-        $this->assertCount(37, SystemPermission::cases());
+        $this->assertCount(53, SystemPermission::cases());
 
         $grouped = SystemPermission::grouped();
         $this->assertSame(
@@ -74,6 +74,10 @@ class RbacFoundationTest extends TestCase
                 'Stock Movements',
                 'Stock Transfers',
                 'Stock Opnames',
+                'Purchase Orders',
+                'Goods Receipts',
+                'Supplier Invoices',
+                'Supplier Payments',
             ],
             array_keys($grouped),
         );
@@ -182,7 +186,7 @@ class RbacFoundationTest extends TestCase
     {
         $this->seed(RoleAndPermissionSeeder::class);
 
-        $this->assertCount(37, SystemPermission::cases());
+        $this->assertCount(53, SystemPermission::cases());
         $this->assertArrayHasKey('Inventory Stocks', SystemPermission::grouped());
         $this->assertArrayHasKey('Stock Movements', SystemPermission::grouped());
         $this->assertArrayHasKey('Stock Transfers', SystemPermission::grouped());
@@ -265,5 +269,60 @@ class RbacFoundationTest extends TestCase
         $this->assertFalse($finance->can(SystemPermission::StockTransfersCancelInTransit->value));
         $this->assertFalse($finance->can(SystemPermission::StockOpnamesCreate->value));
         $this->assertFalse($finance->can(SystemPermission::StockOpnamesApprove->value));
+    }
+
+    public function test_module_4_permissions_and_default_role_matrix_match_spec(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $this->assertCount(53, SystemPermission::cases());
+        $this->assertCount(18, SystemPermission::grouped());
+        foreach (['Purchase Orders', 'Goods Receipts', 'Supplier Invoices', 'Supplier Payments'] as $group) {
+            $this->assertArrayHasKey($group, SystemPermission::grouped());
+        }
+
+        $manager = User::factory()->create()->assignRole(SystemRole::OperationalManager->value);
+        $this->assertTrue($manager->can('purchase-orders.approve'));
+        $this->assertTrue($manager->can('purchase-orders.cancel'));
+        $this->assertTrue($manager->can('purchase-orders.close'));
+        $this->assertTrue($manager->can('goods-receipts.cancel-posted'));
+        $this->assertTrue($manager->can('supplier-invoices.view'));
+        $this->assertFalse($manager->can('supplier-invoices.create'));
+        $this->assertTrue($manager->can('supplier-payments.void'));
+        $this->assertFalse($manager->can('supplier-payments.create'));
+
+        $purchasing = User::factory()->create()->assignRole(SystemRole::Purchasing->value);
+        $this->assertTrue($purchasing->can('purchase-orders.create'));
+        $this->assertTrue($purchasing->can('purchase-orders.cancel'));
+        $this->assertTrue($purchasing->can('purchase-orders.close'));
+        $this->assertFalse($purchasing->can('purchase-orders.approve'));
+        $this->assertTrue($purchasing->can('goods-receipts.view'));
+        $this->assertFalse($purchasing->can('goods-receipts.post'));
+        $this->assertTrue($purchasing->can('supplier-invoices.view'));
+        $this->assertTrue($purchasing->can('supplier-payments.view'));
+
+        $warehouse = User::factory()->create()->assignRole(SystemRole::Warehouse->value);
+        $this->assertTrue($warehouse->can('purchase-orders.view'));
+        $this->assertFalse($warehouse->can('purchase-orders.create'));
+        $this->assertTrue($warehouse->can('goods-receipts.create'));
+        $this->assertTrue($warehouse->can('goods-receipts.post'));
+        $this->assertFalse($warehouse->can('goods-receipts.cancel-posted'));
+        $this->assertFalse($warehouse->can('supplier-invoices.view'));
+        $this->assertFalse($warehouse->can('supplier-payments.view'));
+
+        $finance = User::factory()->create()->assignRole(SystemRole::Finance->value);
+        $this->assertTrue($finance->can('purchase-orders.view'));
+        $this->assertTrue($finance->can('goods-receipts.view'));
+        $this->assertTrue($finance->can('supplier-invoices.create'));
+        $this->assertTrue($finance->can('supplier-invoices.post'));
+        $this->assertTrue($finance->can('supplier-invoices.void'));
+        $this->assertTrue($finance->can('supplier-payments.create'));
+        $this->assertTrue($finance->can('supplier-payments.void'));
+
+        $sales = User::factory()->create()->assignRole(SystemRole::Sales->value);
+        $this->assertFalse($sales->can('purchase-orders.view'));
+        $this->assertFalse($sales->can('goods-receipts.view'));
+        $this->assertFalse($sales->can('supplier-invoices.view'));
+        $this->assertFalse($sales->can('supplier-payments.view'));
     }
 }

@@ -29,6 +29,11 @@ return Application::configure(basePath: dirname(__DIR__))
                 ->prefix('inventory')
                 ->name('inventory.')
                 ->group(base_path('routes/inventory.php'));
+
+            Route::middleware(['web', 'auth'])
+                ->prefix('procurement')
+                ->name('procurement.')
+                ->group(base_path('routes/procurement.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware) {

@@ -52,6 +52,26 @@ enum SystemPermission: string
     case StockOpnamesCreate = 'stock-opnames.create';
     case StockOpnamesApprove = 'stock-opnames.approve';
 
+    case PurchaseOrdersView = 'purchase-orders.view';
+    case PurchaseOrdersCreate = 'purchase-orders.create';
+    case PurchaseOrdersApprove = 'purchase-orders.approve';
+    case PurchaseOrdersCancel = 'purchase-orders.cancel';
+    case PurchaseOrdersClose = 'purchase-orders.close';
+
+    case GoodsReceiptsView = 'goods-receipts.view';
+    case GoodsReceiptsCreate = 'goods-receipts.create';
+    case GoodsReceiptsPost = 'goods-receipts.post';
+    case GoodsReceiptsCancelPosted = 'goods-receipts.cancel-posted';
+
+    case SupplierInvoicesView = 'supplier-invoices.view';
+    case SupplierInvoicesCreate = 'supplier-invoices.create';
+    case SupplierInvoicesPost = 'supplier-invoices.post';
+    case SupplierInvoicesVoid = 'supplier-invoices.void';
+
+    case SupplierPaymentsView = 'supplier-payments.view';
+    case SupplierPaymentsCreate = 'supplier-payments.create';
+    case SupplierPaymentsVoid = 'supplier-payments.void';
+
     /** @return list<string> */
     public static function values(): array
     {
@@ -126,6 +146,30 @@ enum SystemPermission: string
                 ['name' => self::StockOpnamesView->value, 'label' => 'View Stock Opnames'],
                 ['name' => self::StockOpnamesCreate->value, 'label' => 'Create, Edit, Cancel & Submit Stock Opnames'],
                 ['name' => self::StockOpnamesApprove->value, 'label' => 'Approve & Reject Stock Opnames'],
+            ],
+            'Purchase Orders' => [
+                ['name' => self::PurchaseOrdersView->value, 'label' => 'View Purchase Orders'],
+                ['name' => self::PurchaseOrdersCreate->value, 'label' => 'Create, Edit, Submit & Cancel Draft Purchase Orders'],
+                ['name' => self::PurchaseOrdersApprove->value, 'label' => 'Approve & Reject Purchase Orders'],
+                ['name' => self::PurchaseOrdersCancel->value, 'label' => 'Cancel Approved Purchase Orders'],
+                ['name' => self::PurchaseOrdersClose->value, 'label' => 'Close Short Partially Received Purchase Orders'],
+            ],
+            'Goods Receipts' => [
+                ['name' => self::GoodsReceiptsView->value, 'label' => 'View Goods Receipts'],
+                ['name' => self::GoodsReceiptsCreate->value, 'label' => 'Create, Edit & Cancel Draft Goods Receipts'],
+                ['name' => self::GoodsReceiptsPost->value, 'label' => 'Post Goods Receipts to Inventory Ledger'],
+                ['name' => self::GoodsReceiptsCancelPosted->value, 'label' => 'Cancel Posted Goods Receipts'],
+            ],
+            'Supplier Invoices' => [
+                ['name' => self::SupplierInvoicesView->value, 'label' => 'View Supplier Invoices & AP KPIs'],
+                ['name' => self::SupplierInvoicesCreate->value, 'label' => 'Create, Edit & Cancel Draft Supplier Invoices'],
+                ['name' => self::SupplierInvoicesPost->value, 'label' => 'Post Supplier Invoices'],
+                ['name' => self::SupplierInvoicesVoid->value, 'label' => 'Void Unpaid Supplier Invoices'],
+            ],
+            'Supplier Payments' => [
+                ['name' => self::SupplierPaymentsView->value, 'label' => 'View Supplier Payments'],
+                ['name' => self::SupplierPaymentsCreate->value, 'label' => 'Record Supplier Payments'],
+                ['name' => self::SupplierPaymentsVoid->value, 'label' => 'Void Supplier Payments'],
             ],
         ];
     }

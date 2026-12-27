@@ -26,6 +26,10 @@ class AuditLogController extends Controller
         'Customer',
         'StockTransfer',
         'StockOpname',
+        'PurchaseOrder',
+        'GoodsReceipt',
+        'SupplierInvoice',
+        'SupplierInvoicePayment',
     ];
 
     public function index(Request $request): Response
