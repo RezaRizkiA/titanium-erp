@@ -4,6 +4,7 @@ use App\Enums\SystemPermission;
 use App\Http\Controllers\Procurement\GoodsReceiptController;
 use App\Http\Controllers\Procurement\PurchaseOrderController;
 use App\Http\Controllers\Procurement\SupplierInvoiceController;
+use App\Http\Controllers\Procurement\SupplierPaymentController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])
@@ -125,3 +126,15 @@ Route::post('/supplier-invoices/{supplierInvoice}/post', [SupplierInvoiceControl
 Route::post('/supplier-invoices/{supplierInvoice}/void', [SupplierInvoiceController::class, 'void'])
     ->middleware('permission:'.SystemPermission::SupplierInvoicesVoid->value)
     ->name('supplier-invoices.void');
+
+Route::get('/supplier-payments', [SupplierPaymentController::class, 'index'])
+    ->middleware('permission:'.SystemPermission::SupplierPaymentsView->value)
+    ->name('supplier-payments.index');
+
+Route::post('/supplier-invoices/{supplierInvoice}/payments', [SupplierPaymentController::class, 'store'])
+    ->middleware('permission:'.SystemPermission::SupplierPaymentsCreate->value)
+    ->name('supplier-invoices.payments.store');
+
+Route::post('/supplier-payments/{supplierPayment}/void', [SupplierPaymentController::class, 'void'])
+    ->middleware('permission:'.SystemPermission::SupplierPaymentsVoid->value)
+    ->name('supplier-payments.void');

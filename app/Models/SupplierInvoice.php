@@ -103,6 +103,14 @@ class SupplierInvoice extends Model
     }
 
     /**
+     * @return HasMany<SupplierInvoicePayment, $this>
+     */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(SupplierInvoicePayment::class)->orderBy('id');
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function creator(): BelongsTo
