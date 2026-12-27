@@ -2,7 +2,9 @@
 
 namespace App\Services\Procurement;
 
+use App\Enums\GoodsReceiptStatus;
 use App\Enums\PurchaseOrderStatus;
+use App\Models\GoodsReceipt;
 use App\Models\Product;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
@@ -375,6 +377,7 @@ class PurchaseOrderService
         return DB::transaction(function () use ($actor, $po, $reason): PurchaseOrder {
             $locked = $this->lockPurchaseOrder($po);
             $items = $this->lockItems($locked);
+            $hasDraftGoodsReceipt = $this->hasDraftGoodsReceiptLocked($locked);
 
             if (! $actor->canAccessWarehouse((int) $locked->warehouse_id)) {
                 abort(403);
@@ -397,6 +400,12 @@ class PurchaseOrderService
             if ($totalReceivedQty > 0) {
                 throw ValidationException::withMessages([
                     'status' => ['Cannot cancel a purchase order that already has received quantities.'],
+                ]);
+            }
+
+            if ($hasDraftGoodsReceipt) {
+                throw ValidationException::withMessages([
+                    'status' => ['Cannot cancel a purchase order while a draft goods receipt exists. Cancel the draft goods receipt first.'],
                 ]);
             }
 
@@ -428,6 +437,7 @@ class PurchaseOrderService
         return DB::transaction(function () use ($actor, $po, $reason): PurchaseOrder {
             $locked = $this->lockPurchaseOrder($po);
             $items = $this->lockItems($locked);
+            $hasDraftGoodsReceipt = $this->hasDraftGoodsReceiptLocked($locked);
 
             if (! $actor->canAccessWarehouse((int) $locked->warehouse_id)) {
                 abort(403);
@@ -443,6 +453,12 @@ class PurchaseOrderService
             if ($normalizedReason === '') {
                 throw ValidationException::withMessages([
                     'close_reason' => ['The close reason field is required.'],
+                ]);
+            }
+
+            if ($hasDraftGoodsReceipt) {
+                throw ValidationException::withMessages([
+                    'status' => ['Cannot close short a purchase order while a draft goods receipt exists. Cancel the draft goods receipt first.'],
                 ]);
             }
 
@@ -489,6 +505,17 @@ class PurchaseOrderService
             ->orderBy('id')
             ->lockForUpdate()
             ->get();
+    }
+
+    private function hasDraftGoodsReceiptLocked(PurchaseOrder $po): bool
+    {
+        return GoodsReceipt::query()
+            ->where('purchase_order_id', $po->id)
+            ->where('status', GoodsReceiptStatus::Draft->value)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id'])
+            ->isNotEmpty();
     }
 
     private function requireActiveSupplier(int $supplierId, string $action = 'save'): Supplier

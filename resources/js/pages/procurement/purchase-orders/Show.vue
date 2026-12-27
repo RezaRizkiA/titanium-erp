@@ -9,7 +9,7 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { formatCurrency, formatPaymentTerms } from '@/lib/formatters';
 import { type BreadcrumbItem, type SharedData } from '@/types';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Edit3, Lock, Send, ThumbsDown, ThumbsUp, XCircle } from 'lucide-vue-next';
+import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Edit3, Eye, Lock, PackagePlus, Send, ThumbsDown, ThumbsUp, XCircle } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 
 interface SupplierRef {
@@ -52,6 +52,20 @@ interface PurchaseOrderSummary {
     total_remaining_qty: number;
 }
 
+interface LinkedGoodsReceiptRow {
+    id: number;
+    receipt_number: string;
+    received_date: string | null;
+    supplier_delivery_note: string | null;
+    status: string;
+    status_label: string;
+    items_count: number;
+    total_quantity: number;
+    creator_name: string;
+    posted_by: string | null;
+    posted_at: string | null;
+}
+
 interface PurchaseOrderDetail {
     id: number;
     po_number: string;
@@ -84,6 +98,7 @@ interface PurchaseOrderDetail {
     cancellation_reason: string | null;
     summary: PurchaseOrderSummary;
     items: PurchaseOrderItemRow[];
+    goods_receipts: LinkedGoodsReceiptRow[];
 }
 
 const props = defineProps<{
@@ -142,6 +157,23 @@ const canCancelApproved = computed(
 );
 
 const canCloseShort = computed(() => props.purchaseOrder.status === 'partially_received' && can('purchase-orders.close') && hasWarehouseAccess.value);
+
+const canCreateGoodsReceipt = computed(
+    () => ['approved', 'partially_received'].includes(props.purchaseOrder.status) && can('goods-receipts.create') && hasWarehouseAccess.value,
+);
+
+const goodsReceiptBadgeClass = (status: string): string => {
+    switch (status) {
+        case 'draft':
+            return 'bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200';
+        case 'posted':
+            return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300';
+        case 'cancelled':
+            return 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300';
+        default:
+            return 'bg-muted text-muted-foreground';
+    }
+};
 
 const receiveProgressPercent = computed(() => {
     if (props.purchaseOrder.summary.total_ordered_qty <= 0) {
@@ -370,6 +402,13 @@ const statusBadgeClass = (status: string): string => {
                     <Button v-if="canApproveOrReject" size="sm" @click="showApproveDialog = true">
                         <ThumbsUp class="mr-1.5 h-4 w-4" />
                         Approve
+                    </Button>
+
+                    <Button v-if="canCreateGoodsReceipt" as-child size="sm">
+                        <Link :href="route('procurement.goods-receipts.create', { purchase_order_id: purchaseOrder.id })">
+                            <PackagePlus class="mr-1.5 h-4 w-4" />
+                            Receive Goods
+                        </Link>
                     </Button>
 
                     <Button
@@ -716,6 +755,83 @@ const statusBadgeClass = (status: string): string => {
                                     <td />
                                 </tr>
                             </tfoot>
+                        </table>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <CardTitle class="text-base">Linked Goods Receipts</CardTitle>
+                        <CardDescription>Warehouse deliveries recorded against this purchase order.</CardDescription>
+                    </div>
+                    <Button v-if="canCreateGoodsReceipt" as-child variant="outline" size="sm">
+                        <Link :href="route('procurement.goods-receipts.create', { purchase_order_id: purchaseOrder.id })">
+                            <PackagePlus class="mr-1.5 h-4 w-4" />
+                            Create GR
+                        </Link>
+                    </Button>
+                </CardHeader>
+                <CardContent class="p-0">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm">
+                            <thead class="border-b bg-muted/40 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                                <tr>
+                                    <th class="px-4 py-3">GR #</th>
+                                    <th class="px-4 py-3">Received Date</th>
+                                    <th class="px-4 py-3">Delivery Note</th>
+                                    <th class="px-4 py-3">Status</th>
+                                    <th class="px-4 py-3 text-right">Items</th>
+                                    <th class="px-4 py-3 text-right">Total Qty</th>
+                                    <th class="px-4 py-3">Created By</th>
+                                    <th class="px-4 py-3 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr v-if="purchaseOrder.goods_receipts.length === 0">
+                                    <td colspan="8" class="px-4 py-8 text-center text-muted-foreground">
+                                        No goods receipts recorded for this purchase order yet.
+                                    </td>
+                                </tr>
+                                <tr v-for="gr in purchaseOrder.goods_receipts" :key="gr.id" class="hover:bg-muted/20">
+                                    <td class="whitespace-nowrap px-4 py-3">
+                                        <Link
+                                            v-if="can('goods-receipts.view')"
+                                            :href="route('procurement.goods-receipts.show', { goodsReceipt: gr.id })"
+                                            class="inline-flex rounded-md border border-input bg-background px-2 py-0.5 font-mono text-xs font-medium text-primary transition-colors hover:bg-accent"
+                                        >
+                                            {{ gr.receipt_number }}
+                                        </Link>
+                                        <span v-else class="inline-flex rounded-md border bg-muted px-2 py-0.5 font-mono text-xs font-medium">
+                                            {{ gr.receipt_number }}
+                                        </span>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 font-mono text-xs">{{ gr.received_date || '—' }}</td>
+                                    <td class="px-4 py-3 text-xs">{{ gr.supplier_delivery_note || '—' }}</td>
+                                    <td class="whitespace-nowrap px-4 py-3">
+                                        <span
+                                            :class="['inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium', goodsReceiptBadgeClass(gr.status)]"
+                                        >
+                                            {{ gr.status_label }}
+                                        </span>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right font-mono tabular-nums">{{ gr.items_count }}</td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right font-mono font-medium tabular-nums">{{ gr.total_quantity }}</td>
+                                    <td class="px-4 py-3 text-xs">{{ gr.creator_name }}</td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right">
+                                        <Link
+                                            v-if="can('goods-receipts.view')"
+                                            :href="route('procurement.goods-receipts.show', { goodsReceipt: gr.id })"
+                                            class="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
+                                        >
+                                            <Eye class="h-3.5 w-3.5" />
+                                            View
+                                        </Link>
+                                        <span v-else class="text-xs text-muted-foreground">—</span>
+                                    </td>
+                                </tr>
+                            </tbody>
                         </table>
                     </div>
                 </CardContent>

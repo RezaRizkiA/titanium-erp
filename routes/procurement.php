@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\SystemPermission;
+use App\Http\Controllers\Procurement\GoodsReceiptController;
 use App\Http\Controllers\Procurement\PurchaseOrderController;
 use Illuminate\Support\Facades\Route;
 
@@ -51,3 +52,39 @@ Route::post('/purchase-orders/{purchaseOrder}/cancel', [PurchaseOrderController:
 Route::post('/purchase-orders/{purchaseOrder}/close', [PurchaseOrderController::class, 'close'])
     ->middleware('permission:'.SystemPermission::PurchaseOrdersClose->value)
     ->name('purchase-orders.close');
+
+Route::get('/goods-receipts', [GoodsReceiptController::class, 'index'])
+    ->middleware('permission:'.SystemPermission::GoodsReceiptsView->value)
+    ->name('goods-receipts.index');
+
+Route::get('/goods-receipts/create', [GoodsReceiptController::class, 'create'])
+    ->middleware('permission:'.SystemPermission::GoodsReceiptsCreate->value)
+    ->name('goods-receipts.create');
+
+Route::post('/goods-receipts', [GoodsReceiptController::class, 'store'])
+    ->middleware('permission:'.SystemPermission::GoodsReceiptsCreate->value)
+    ->name('goods-receipts.store');
+
+Route::get('/goods-receipts/{goodsReceipt}', [GoodsReceiptController::class, 'show'])
+    ->middleware('permission:'.SystemPermission::GoodsReceiptsView->value)
+    ->name('goods-receipts.show');
+
+Route::get('/goods-receipts/{goodsReceipt}/edit', [GoodsReceiptController::class, 'edit'])
+    ->middleware('permission:'.SystemPermission::GoodsReceiptsCreate->value)
+    ->name('goods-receipts.edit');
+
+Route::put('/goods-receipts/{goodsReceipt}', [GoodsReceiptController::class, 'update'])
+    ->middleware('permission:'.SystemPermission::GoodsReceiptsCreate->value)
+    ->name('goods-receipts.update');
+
+Route::post('/goods-receipts/{goodsReceipt}/cancel', [GoodsReceiptController::class, 'cancel'])
+    ->middleware('permission:'.SystemPermission::GoodsReceiptsCreate->value)
+    ->name('goods-receipts.cancel');
+
+Route::post('/goods-receipts/{goodsReceipt}/post', [GoodsReceiptController::class, 'post'])
+    ->middleware('permission:'.SystemPermission::GoodsReceiptsPost->value)
+    ->name('goods-receipts.post');
+
+Route::post('/goods-receipts/{goodsReceipt}/cancel-posted', [GoodsReceiptController::class, 'cancelPosted'])
+    ->middleware('permission:'.SystemPermission::GoodsReceiptsCancelPosted->value)
+    ->name('goods-receipts.cancel-posted');

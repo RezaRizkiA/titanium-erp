@@ -9,6 +9,7 @@ use App\Http\Requests\Procurement\ClosePurchaseOrderRequest;
 use App\Http\Requests\Procurement\RejectPurchaseOrderRequest;
 use App\Http\Requests\Procurement\StorePurchaseOrderRequest;
 use App\Http\Requests\Procurement\UpdatePurchaseOrderRequest;
+use App\Models\GoodsReceipt;
 use App\Models\Product;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
@@ -180,6 +181,11 @@ class PurchaseOrderController extends Controller
             'rejecter:id,name',
             'closer:id,name',
             'canceller:id,name',
+            'goodsReceipts' => static fn ($query) => $query
+                ->with(['creator:id,name', 'poster:id,name'])
+                ->withCount('items')
+                ->withSum('items as total_quantity', 'quantity')
+                ->orderByDesc('id'),
         ]);
 
         $totalOrderedQty = 0;
@@ -247,6 +253,19 @@ class PurchaseOrderController extends Controller
                     'total_remaining_qty' => $totalOrderedQty - $totalReceivedQty,
                 ],
                 'items' => $items,
+                'goods_receipts' => $purchaseOrder->goodsReceipts->map(static fn (GoodsReceipt $gr): array => [
+                    'id' => $gr->id,
+                    'receipt_number' => $gr->receipt_number,
+                    'received_date' => $gr->received_date?->toDateString(),
+                    'supplier_delivery_note' => $gr->supplier_delivery_note,
+                    'status' => $gr->status->value,
+                    'status_label' => $gr->status->label(),
+                    'items_count' => (int) $gr->items_count,
+                    'total_quantity' => (int) ($gr->total_quantity ?? 0),
+                    'creator_name' => $gr->creator?->name ?? 'System',
+                    'posted_by' => $gr->poster?->name,
+                    'posted_at' => $gr->posted_at?->toIso8601String(),
+                ])->values()->all(),
             ],
         ]);
     }
