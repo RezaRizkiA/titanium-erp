@@ -17,6 +17,8 @@ use Illuminate\Validation\ValidationException;
 
 class PurchaseOrderService
 {
+    private const MAX_DECIMAL_15_2 = '9999999999999.99';
+
     public function __construct(
         private readonly DocumentNumberGenerator $numberGenerator,
     ) {}
@@ -83,6 +85,7 @@ class PurchaseOrderService
 
             $taxRate = self::roundHalfUp(trim((string) $data['tax_rate']), 2);
             $totals = self::calculateTotals($itemsData, $taxRate);
+            $this->assertTotalsWithinDecimalRange($totals);
             $poNumber = $this->numberGenerator->generate('PO');
 
             $po = PurchaseOrder::query()->create([
@@ -158,6 +161,7 @@ class PurchaseOrderService
 
             $taxRate = self::roundHalfUp(trim((string) $data['tax_rate']), 2);
             $totals = self::calculateTotals($itemsData, $taxRate);
+            $this->assertTotalsWithinDecimalRange($totals);
 
             $locked->update([
                 'supplier_id' => $supplier->id,
@@ -609,6 +613,42 @@ class PurchaseOrderService
         $trimmed = trim($value);
 
         return $trimmed === '' ? null : $trimmed;
+    }
+
+    /**
+     * @param  array{subtotal: string, tax_amount: string, grand_total: string, lines: list<array{line_total: string}>}  $totals
+     */
+    private function assertTotalsWithinDecimalRange(array $totals): void
+    {
+        $errors = [];
+
+        foreach ($totals['lines'] as $index => $line) {
+            if (bccomp($line['line_total'], self::MAX_DECIMAL_15_2, 2) > 0) {
+                $errors["items.{$index}.unit_price"] = [
+                    'Line total exceeds the maximum supported amount of '.self::MAX_DECIMAL_15_2.'.',
+                ];
+            }
+        }
+
+        if (bccomp($totals['subtotal'], self::MAX_DECIMAL_15_2, 2) > 0) {
+            $errors['items'] = [
+                'Order subtotal exceeds the maximum supported amount of '.self::MAX_DECIMAL_15_2.'.',
+            ];
+        }
+
+        if (bccomp($totals['tax_amount'], self::MAX_DECIMAL_15_2, 2) > 0) {
+            $errors['tax_rate'] = [
+                'Calculated tax amount exceeds the maximum supported amount of '.self::MAX_DECIMAL_15_2.'.',
+            ];
+        }
+
+        if (bccomp($totals['grand_total'], self::MAX_DECIMAL_15_2, 2) > 0) {
+            $errors['items'][] = 'Order grand total exceeds the maximum supported amount of '.self::MAX_DECIMAL_15_2.'.';
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
     }
 
     private static function roundHalfUp(string $value, int $scale = 2): string

@@ -639,4 +639,87 @@ class PurchaseOrderWorkflowTest extends TestCase
             ->delete("/procurement/purchase-orders/{$jktDraft->id}");
         $this->assertContains($deleteResponse->getStatusCode(), [404, 405]);
     }
+
+    public function test_decimal_15_2_overflow_guards_on_create_and_update(): void
+    {
+        $ctx = $this->seedProcurementContext();
+
+        // Single-line line_total overflow (ordered_qty = 2 * 9999999999999.99) -> 422, not 500
+        $this->actingAs($ctx['purchasing'])
+            ->postJson('/procurement/purchase-orders', [
+                'supplier_id' => $ctx['supplierA']->id,
+                'warehouse_id' => $ctx['whJkt']->id,
+                'order_date' => '2026-12-27',
+                'tax_rate' => '0.00',
+                'items' => [
+                    ['product_id' => $ctx['productA']->id, 'ordered_qty' => 2, 'unit_price' => '9999999999999.99'],
+                ],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['items.0.unit_price', 'items']);
+
+        // Multi-line subtotal overflow (6T + 6T = 12T > 9,999,999,999,999.99) -> 422
+        $this->actingAs($ctx['purchasing'])
+            ->postJson('/procurement/purchase-orders', [
+                'supplier_id' => $ctx['supplierA']->id,
+                'warehouse_id' => $ctx['whJkt']->id,
+                'order_date' => '2026-12-27',
+                'tax_rate' => '0.00',
+                'items' => [
+                    ['product_id' => $ctx['productA']->id, 'ordered_qty' => 1, 'unit_price' => '6000000000000.00'],
+                    ['product_id' => $ctx['productB']->id, 'ordered_qty' => 1, 'unit_price' => '6000000000000.00'],
+                ],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['items']);
+
+        // Grand total overflow via tax_rate = 100.00 (subtotal = 6T, tax = 6T, grand_total = 12T) -> 422
+        $this->actingAs($ctx['purchasing'])
+            ->postJson('/procurement/purchase-orders', [
+                'supplier_id' => $ctx['supplierA']->id,
+                'warehouse_id' => $ctx['whJkt']->id,
+                'order_date' => '2026-12-27',
+                'tax_rate' => '100.00',
+                'items' => [
+                    ['product_id' => $ctx['productA']->id, 'ordered_qty' => 1, 'unit_price' => '6000000000000.00'],
+                ],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['items']);
+
+        $this->assertSame(0, PurchaseOrder::query()->count());
+
+        // Valid draft PO at exact max boundary succeeds
+        $this->actingAs($ctx['purchasing'])
+            ->post('/procurement/purchase-orders', [
+                'supplier_id' => $ctx['supplierA']->id,
+                'warehouse_id' => $ctx['whJkt']->id,
+                'order_date' => '2026-12-27',
+                'tax_rate' => '0.00',
+                'items' => [
+                    ['product_id' => $ctx['productA']->id, 'ordered_qty' => 1, 'unit_price' => '9999999999999.99'],
+                ],
+            ])
+            ->assertRedirect();
+
+        $po = PurchaseOrder::query()->firstOrFail();
+        $this->assertSame('9999999999999.99', (string) $po->grand_total);
+
+        // Updating draft to overflow grand_total via tax_rate = 100.00 -> 422 and leaves draft unchanged
+        $this->actingAs($ctx['purchasing'])
+            ->putJson("/procurement/purchase-orders/{$po->id}", [
+                'supplier_id' => $ctx['supplierA']->id,
+                'warehouse_id' => $ctx['whJkt']->id,
+                'order_date' => '2026-12-27',
+                'tax_rate' => '100.00',
+                'items' => [
+                    ['product_id' => $ctx['productA']->id, 'ordered_qty' => 1, 'unit_price' => '6000000000000.00'],
+                ],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['items']);
+
+        $this->assertSame('9999999999999.99', (string) $po->fresh()->grand_total);
+        $this->assertSame('0.00', (string) $po->fresh()->tax_rate);
+    }
 }
