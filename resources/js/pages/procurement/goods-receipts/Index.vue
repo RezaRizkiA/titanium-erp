@@ -11,6 +11,13 @@ import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { AlertTriangle, CheckCircle2, Eye, Filter, Plus, RotateCcw, Search, XCircle } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
+interface ActiveSupplierInvoiceRef {
+    id: number;
+    invoice_number: string;
+    status: string;
+    status_label: string;
+}
+
 interface GoodsReceiptRow {
     id: number;
     receipt_number: string;
@@ -29,6 +36,7 @@ interface GoodsReceiptRow {
     total_quantity: number;
     creator_name: string;
     created_at: string | null;
+    active_supplier_invoice: ActiveSupplierInvoiceRef | null;
 }
 
 interface WarehouseOption {
@@ -46,6 +54,7 @@ interface OptionItem {
 interface Filters {
     search: string;
     status: string;
+    billing_status: string;
     warehouse_id: string;
     date_from: string;
     date_to: string;
@@ -77,6 +86,7 @@ const filterErrors = computed(() => {
 
 const search = ref(props.filters.search);
 const statusFilter = ref(props.filters.status);
+const billingStatusFilter = ref(props.filters.billing_status || 'all');
 const warehouseFilter = ref(props.filters.warehouse_id);
 const dateFrom = ref(props.filters.date_from);
 const dateTo = ref(props.filters.date_to);
@@ -86,6 +96,7 @@ watch(
     (nextFilters) => {
         search.value = nextFilters.search;
         statusFilter.value = nextFilters.status;
+        billingStatusFilter.value = nextFilters.billing_status || 'all';
         warehouseFilter.value = nextFilters.warehouse_id;
         dateFrom.value = nextFilters.date_from;
         dateTo.value = nextFilters.date_to;
@@ -98,6 +109,7 @@ const applyFilters = (): void => {
         {
             search: search.value || undefined,
             status: statusFilter.value || undefined,
+            billing_status: billingStatusFilter.value !== 'all' ? billingStatusFilter.value : undefined,
             warehouse_id: warehouseFilter.value || undefined,
             date_from: dateFrom.value || undefined,
             date_to: dateTo.value || undefined,
@@ -112,6 +124,7 @@ const applyFilters = (): void => {
 const resetFilters = (): void => {
     search.value = '';
     statusFilter.value = '';
+    billingStatusFilter.value = 'all';
     warehouseFilter.value = '';
     dateFrom.value = '';
     dateTo.value = '';
@@ -186,11 +199,11 @@ const statusBadgeClass = (status: string): string => {
                 <CardHeader class="pb-4">
                     <CardTitle class="text-base">Filters</CardTitle>
                     <CardDescription>
-                        Search by GR number, PO number, or supplier delivery note, and filter by warehouse, status, or received date.
+                        Search by GR number, PO number, or supplier delivery note, and filter by warehouse, status, billing state, or received date.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
-                    <form class="grid gap-4 md:grid-cols-3 lg:grid-cols-6" @submit.prevent="applyFilters">
+                    <form class="grid gap-4 md:grid-cols-3 lg:grid-cols-7" @submit.prevent="applyFilters">
                         <div class="grid gap-1.5 md:col-span-2">
                             <Label for="gr-search">Search</Label>
                             <div class="relative">
@@ -228,6 +241,19 @@ const statusBadgeClass = (status: string): string => {
                         </div>
 
                         <div class="grid gap-1.5">
+                            <Label for="gr-billing-status">Billing Status</Label>
+                            <select
+                                id="gr-billing-status"
+                                v-model="billingStatusFilter"
+                                class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                            >
+                                <option value="all">All</option>
+                                <option value="unbilled">Unbilled (Posted)</option>
+                                <option value="billed">Billed (Claimed)</option>
+                            </select>
+                        </div>
+
+                        <div class="grid gap-1.5">
                             <Label for="gr-date-from">Received From</Label>
                             <Input id="gr-date-from" v-model="dateFrom" type="date" />
                         </div>
@@ -237,7 +263,7 @@ const statusBadgeClass = (status: string): string => {
                             <Input id="gr-date-to" v-model="dateTo" type="date" />
                         </div>
 
-                        <div class="flex items-end gap-2 md:col-span-3 lg:col-span-6">
+                        <div class="flex items-end gap-2 md:col-span-3 lg:col-span-7">
                             <Button type="submit">
                                 <Filter class="mr-1.5 h-4 w-4" />
                                 Apply
@@ -263,6 +289,7 @@ const statusBadgeClass = (status: string): string => {
                                     <th class="px-4 py-3">Received Date</th>
                                     <th class="px-4 py-3">Delivery Note</th>
                                     <th class="px-4 py-3">Status</th>
+                                    <th class="px-4 py-3">Billing</th>
                                     <th class="px-4 py-3 text-right">Items</th>
                                     <th class="px-4 py-3 text-right">Total Qty</th>
                                     <th class="px-4 py-3 text-right">Actions</th>
@@ -270,7 +297,7 @@ const statusBadgeClass = (status: string): string => {
                             </thead>
                             <tbody class="divide-y">
                                 <tr v-if="goodsReceipts.data.length === 0">
-                                    <td colspan="9" class="px-4 py-10 text-center text-muted-foreground">
+                                    <td colspan="10" class="px-4 py-10 text-center text-muted-foreground">
                                         No goods receipts match the selected filters.
                                     </td>
                                 </tr>
@@ -316,6 +343,34 @@ const statusBadgeClass = (status: string): string => {
                                         <span :class="['inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium', statusBadgeClass(row.status)]">
                                             {{ row.status_label }}
                                         </span>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3">
+                                        <template v-if="row.active_supplier_invoice">
+                                            <Link
+                                                v-if="can('supplier-invoices.view')"
+                                                :href="
+                                                    route('procurement.supplier-invoices.show', {
+                                                        supplierInvoice: row.active_supplier_invoice.id,
+                                                    })
+                                                "
+                                                class="inline-flex rounded-full bg-blue-100 px-2.5 py-0.5 font-mono text-xs font-medium text-blue-800 transition-colors hover:bg-blue-200 dark:bg-blue-950/60 dark:text-blue-300"
+                                            >
+                                                {{ row.active_supplier_invoice.invoice_number }}
+                                            </Link>
+                                            <span
+                                                v-else
+                                                class="inline-flex rounded-full bg-blue-100 px-2.5 py-0.5 font-mono text-xs font-medium text-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                                            >
+                                                Billed
+                                            </span>
+                                        </template>
+                                        <span
+                                            v-else-if="row.status === 'posted'"
+                                            class="inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                        >
+                                            Unbilled
+                                        </span>
+                                        <span v-else class="text-xs text-muted-foreground">—</span>
                                     </td>
                                     <td class="whitespace-nowrap px-4 py-3 text-right font-mono tabular-nums">
                                         {{ row.items_count }}

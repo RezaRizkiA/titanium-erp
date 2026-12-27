@@ -38,6 +38,8 @@ class GoodsReceiptController extends Controller
         $search = QueryFilter::string($request, 'search');
         $rawStatus = QueryFilter::string($request, 'status');
         $status = GoodsReceiptStatus::tryFrom($rawStatus);
+        $rawBillingStatus = QueryFilter::string($request, 'billing_status');
+        $billingStatus = in_array($rawBillingStatus, ['unbilled', 'billed'], true) ? $rawBillingStatus : 'all';
         $selectedWarehouseId = QueryFilter::positiveBigint(QueryFilter::string($request, 'warehouse_id'));
 
         if ($selectedWarehouseId !== null && ! $user->canAccessWarehouse($selectedWarehouseId)) {
@@ -53,6 +55,9 @@ class GoodsReceiptController extends Controller
                 'purchaseOrder.supplier:id,code,name,is_active',
                 'warehouse:id,code,name,is_active',
                 'creator:id,name',
+                'supplierInvoices' => static fn ($q) => $q
+                    ->wherePivot('is_active_claim', true)
+                    ->select('supplier_invoices.id', 'supplier_invoices.invoice_number', 'supplier_invoices.status'),
             ])
             ->withCount('items')
             ->withSum('items as total_quantity', 'quantity');
@@ -74,6 +79,13 @@ class GoodsReceiptController extends Controller
             $query->where('goods_receipts.status', $status->value);
         }
 
+        if ($billingStatus === 'unbilled') {
+            $query->where('goods_receipts.status', GoodsReceiptStatus::Posted->value)
+                ->whereDoesntHave('supplierInvoices', static fn ($q) => $q->where('supplier_invoice_goods_receipts.is_active_claim', true));
+        } elseif ($billingStatus === 'billed') {
+            $query->whereHas('supplierInvoices', static fn ($q) => $q->where('supplier_invoice_goods_receipts.is_active_claim', true));
+        }
+
         if ($selectedWarehouseId !== null) {
             $query->where('goods_receipts.warehouse_id', $selectedWarehouseId);
         }
@@ -90,25 +102,35 @@ class GoodsReceiptController extends Controller
             ->orderByDesc('goods_receipts.id')
             ->paginate(15)
             ->withQueryString()
-            ->through(fn (GoodsReceipt $gr): array => [
-                'id' => $gr->id,
-                'receipt_number' => $gr->receipt_number,
-                'purchase_order_id' => $gr->purchase_order_id,
-                'po_number' => $gr->purchaseOrder?->po_number ?? '',
-                'supplier_name' => $gr->purchaseOrder?->supplier?->name ?? '',
-                'warehouse_id' => $gr->warehouse_id,
-                'warehouse_code' => $gr->warehouse?->code ?? '',
-                'warehouse_name' => $gr->warehouse?->name ?? '',
-                'warehouse_is_active' => (bool) ($gr->warehouse?->is_active ?? false),
-                'received_date' => $gr->received_date?->toDateString(),
-                'supplier_delivery_note' => $gr->supplier_delivery_note,
-                'status' => $gr->status->value,
-                'status_label' => $gr->status->label(),
-                'items_count' => (int) $gr->items_count,
-                'total_quantity' => (int) ($gr->total_quantity ?? 0),
-                'creator_name' => $gr->creator?->name ?? 'System',
-                'created_at' => $gr->created_at?->toIso8601String(),
-            ]);
+            ->through(function (GoodsReceipt $gr): array {
+                $activeInvoice = $gr->supplierInvoices->first();
+
+                return [
+                    'id' => $gr->id,
+                    'receipt_number' => $gr->receipt_number,
+                    'purchase_order_id' => $gr->purchase_order_id,
+                    'po_number' => $gr->purchaseOrder?->po_number ?? '',
+                    'supplier_name' => $gr->purchaseOrder?->supplier?->name ?? '',
+                    'warehouse_id' => $gr->warehouse_id,
+                    'warehouse_code' => $gr->warehouse?->code ?? '',
+                    'warehouse_name' => $gr->warehouse?->name ?? '',
+                    'warehouse_is_active' => (bool) ($gr->warehouse?->is_active ?? false),
+                    'received_date' => $gr->received_date?->toDateString(),
+                    'supplier_delivery_note' => $gr->supplier_delivery_note,
+                    'status' => $gr->status->value,
+                    'status_label' => $gr->status->label(),
+                    'items_count' => (int) $gr->items_count,
+                    'total_quantity' => (int) ($gr->total_quantity ?? 0),
+                    'creator_name' => $gr->creator?->name ?? 'System',
+                    'created_at' => $gr->created_at?->toIso8601String(),
+                    'active_supplier_invoice' => $activeInvoice ? [
+                        'id' => $activeInvoice->id,
+                        'invoice_number' => $activeInvoice->invoice_number,
+                        'status' => $activeInvoice->status->value,
+                        'status_label' => $activeInvoice->status->label(),
+                    ] : null,
+                ];
+            });
 
         return Inertia::render('procurement/goods-receipts/Index', [
             'goodsReceipts' => $goodsReceipts,
@@ -126,6 +148,7 @@ class GoodsReceiptController extends Controller
             'filters' => [
                 'search' => $search,
                 'status' => $status?->value ?? '',
+                'billing_status' => $billingStatus,
                 'warehouse_id' => $selectedWarehouseId !== null ? (string) $selectedWarehouseId : '',
                 'date_from' => $dateFrom,
                 'date_to' => $dateTo,
@@ -240,7 +263,12 @@ class GoodsReceiptController extends Controller
             'creator:id,name',
             'poster:id,name',
             'canceller:id,name',
+            'supplierInvoices' => static fn ($q) => $q
+                ->wherePivot('is_active_claim', true)
+                ->select('supplier_invoices.id', 'supplier_invoices.invoice_number', 'supplier_invoices.status'),
         ]);
+
+        $activeInvoice = $goodsReceipt->supplierInvoices->first();
 
         $totalQuantity = 0;
         $totalDppValue = '0.00';
@@ -299,6 +327,12 @@ class GoodsReceiptController extends Controller
                     'total_quantity' => $totalQuantity,
                     'total_dpp_value' => $totalDppValue,
                 ],
+                'active_supplier_invoice' => $activeInvoice ? [
+                    'id' => $activeInvoice->id,
+                    'invoice_number' => $activeInvoice->invoice_number,
+                    'status' => $activeInvoice->status->value,
+                    'status_label' => $activeInvoice->status->label(),
+                ] : null,
                 'items' => $items,
             ],
         ]);

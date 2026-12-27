@@ -110,6 +110,14 @@ class PurchaseOrder extends Model
     }
 
     /**
+     * @return HasMany<SupplierInvoice, $this>
+     */
+    public function supplierInvoices(): HasMany
+    {
+        return $this->hasMany(SupplierInvoice::class)->orderByDesc('id');
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function creator(): BelongsTo

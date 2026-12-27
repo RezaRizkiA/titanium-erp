@@ -3,6 +3,7 @@
 use App\Enums\SystemPermission;
 use App\Http\Controllers\Procurement\GoodsReceiptController;
 use App\Http\Controllers\Procurement\PurchaseOrderController;
+use App\Http\Controllers\Procurement\SupplierInvoiceController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])
@@ -88,3 +89,39 @@ Route::post('/goods-receipts/{goodsReceipt}/post', [GoodsReceiptController::clas
 Route::post('/goods-receipts/{goodsReceipt}/cancel-posted', [GoodsReceiptController::class, 'cancelPosted'])
     ->middleware('permission:'.SystemPermission::GoodsReceiptsCancelPosted->value)
     ->name('goods-receipts.cancel-posted');
+
+Route::get('/supplier-invoices', [SupplierInvoiceController::class, 'index'])
+    ->middleware('permission:'.SystemPermission::SupplierInvoicesView->value)
+    ->name('supplier-invoices.index');
+
+Route::get('/supplier-invoices/create', [SupplierInvoiceController::class, 'create'])
+    ->middleware('permission:'.SystemPermission::SupplierInvoicesCreate->value)
+    ->name('supplier-invoices.create');
+
+Route::post('/supplier-invoices', [SupplierInvoiceController::class, 'store'])
+    ->middleware('permission:'.SystemPermission::SupplierInvoicesCreate->value)
+    ->name('supplier-invoices.store');
+
+Route::get('/supplier-invoices/{supplierInvoice}', [SupplierInvoiceController::class, 'show'])
+    ->middleware('permission:'.SystemPermission::SupplierInvoicesView->value)
+    ->name('supplier-invoices.show');
+
+Route::get('/supplier-invoices/{supplierInvoice}/edit', [SupplierInvoiceController::class, 'edit'])
+    ->middleware('permission:'.SystemPermission::SupplierInvoicesCreate->value)
+    ->name('supplier-invoices.edit');
+
+Route::put('/supplier-invoices/{supplierInvoice}', [SupplierInvoiceController::class, 'update'])
+    ->middleware('permission:'.SystemPermission::SupplierInvoicesCreate->value)
+    ->name('supplier-invoices.update');
+
+Route::post('/supplier-invoices/{supplierInvoice}/cancel', [SupplierInvoiceController::class, 'cancel'])
+    ->middleware('permission:'.SystemPermission::SupplierInvoicesCreate->value)
+    ->name('supplier-invoices.cancel');
+
+Route::post('/supplier-invoices/{supplierInvoice}/post', [SupplierInvoiceController::class, 'post'])
+    ->middleware('permission:'.SystemPermission::SupplierInvoicesPost->value)
+    ->name('supplier-invoices.post');
+
+Route::post('/supplier-invoices/{supplierInvoice}/void', [SupplierInvoiceController::class, 'void'])
+    ->middleware('permission:'.SystemPermission::SupplierInvoicesVoid->value)
+    ->name('supplier-invoices.void');

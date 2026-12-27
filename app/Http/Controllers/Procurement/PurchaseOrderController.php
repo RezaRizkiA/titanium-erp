@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Procurement;
 
+use App\Enums\GoodsReceiptStatus;
 use App\Enums\PurchaseOrderStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Procurement\CancelPurchaseOrderRequest;
@@ -14,6 +15,7 @@ use App\Models\Product;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
 use App\Models\Supplier;
+use App\Models\SupplierInvoice;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Procurement\PurchaseOrderService;
@@ -186,7 +188,15 @@ class PurchaseOrderController extends Controller
                 ->withCount('items')
                 ->withSum('items as total_quantity', 'quantity')
                 ->orderByDesc('id'),
+            'supplierInvoices' => static fn ($query) => $query
+                ->with('creator:id,name')
+                ->orderByDesc('id'),
         ]);
+
+        $hasUnbilledPostedGr = $purchaseOrder->goodsReceipts()
+            ->where('status', GoodsReceiptStatus::Posted->value)
+            ->whereDoesntHave('supplierInvoices', static fn ($q) => $q->where('supplier_invoice_goods_receipts.is_active_claim', true))
+            ->exists();
 
         $totalOrderedQty = 0;
         $totalReceivedQty = 0;
@@ -265,6 +275,21 @@ class PurchaseOrderController extends Controller
                     'creator_name' => $gr->creator?->name ?? 'System',
                     'posted_by' => $gr->poster?->name,
                     'posted_at' => $gr->posted_at?->toIso8601String(),
+                ])->values()->all(),
+                'has_unbilled_posted_gr' => $hasUnbilledPostedGr,
+                'supplier_invoices' => $purchaseOrder->supplierInvoices->map(static fn (SupplierInvoice $inv): array => [
+                    'id' => $inv->id,
+                    'invoice_number' => $inv->invoice_number,
+                    'supplier_invoice_number' => $inv->supplier_invoice_number,
+                    'invoice_date' => $inv->invoice_date?->toDateString(),
+                    'due_date' => $inv->due_date?->toDateString(),
+                    'grand_total' => bcadd((string) $inv->grand_total, '0', 2),
+                    'paid_amount' => bcadd((string) $inv->paid_amount, '0', 2),
+                    'balance_due' => $inv->balance_due,
+                    'status' => $inv->status->value,
+                    'status_label' => $inv->status->label(),
+                    'is_overdue' => $inv->is_overdue,
+                    'creator_name' => $inv->creator?->name ?? 'System',
                 ])->values()->all(),
             ],
         ]);

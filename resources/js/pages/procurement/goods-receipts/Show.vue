@@ -50,6 +50,13 @@ interface GoodsReceiptItemRow {
     notes: string | null;
 }
 
+interface ActiveSupplierInvoiceRef {
+    id: number;
+    invoice_number: string;
+    status: string;
+    status_label: string;
+}
+
 interface GoodsReceiptDetail {
     id: number;
     receipt_number: string;
@@ -72,6 +79,7 @@ interface GoodsReceiptDetail {
         total_quantity: number;
         total_dpp_value: string;
     };
+    active_supplier_invoice: ActiveSupplierInvoiceRef | null;
     items: GoodsReceiptItemRow[];
 }
 
@@ -124,6 +132,7 @@ const canCancelPosted = computed(
     () =>
         props.goodsReceipt.status === 'posted' &&
         props.goodsReceipt.purchase_order?.status !== 'closed' &&
+        props.goodsReceipt.active_supplier_invoice === null &&
         can('goods-receipts.cancel-posted') &&
         hasWarehouseAccess.value,
 );
@@ -358,7 +367,7 @@ const statusBadgeClass = (status: string): string => {
                         <CardDescription>Physical delivery reference, notes, and parent purchase order status.</CardDescription>
                     </CardHeader>
                     <CardContent class="space-y-4 text-sm">
-                        <div class="grid gap-4 sm:grid-cols-3">
+                        <div class="grid gap-4 sm:grid-cols-4">
                             <div>
                                 <div class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Received Date</div>
                                 <div class="mt-1 font-mono font-medium">{{ goodsReceipt.received_date || '—' }}</div>
@@ -371,6 +380,46 @@ const statusBadgeClass = (status: string): string => {
                                 <div class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Parent PO Status</div>
                                 <div class="mt-1 font-medium">{{ goodsReceipt.purchase_order?.status_label || '—' }}</div>
                             </div>
+                            <div>
+                                <div class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Billing Status</div>
+                                <div class="mt-1">
+                                    <template v-if="goodsReceipt.active_supplier_invoice">
+                                        <Link
+                                            v-if="can('supplier-invoices.view')"
+                                            :href="
+                                                route('procurement.supplier-invoices.show', {
+                                                    supplierInvoice: goodsReceipt.active_supplier_invoice.id,
+                                                })
+                                            "
+                                            class="inline-flex rounded-full bg-blue-100 px-2.5 py-0.5 font-mono text-xs font-medium text-blue-800 transition-colors hover:bg-blue-200 dark:bg-blue-950/60 dark:text-blue-300"
+                                        >
+                                            {{ goodsReceipt.active_supplier_invoice.invoice_number }}
+                                        </Link>
+                                        <span
+                                            v-else
+                                            class="inline-flex rounded-full bg-blue-100 px-2.5 py-0.5 font-mono text-xs font-medium text-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                                        >
+                                            Billed ({{ goodsReceipt.active_supplier_invoice.status_label }})
+                                        </span>
+                                    </template>
+                                    <span
+                                        v-else-if="goodsReceipt.status === 'posted'"
+                                        class="inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                    >
+                                        Unbilled
+                                    </span>
+                                    <span v-else class="text-muted-foreground">—</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div
+                            v-if="goodsReceipt.status === 'posted' && goodsReceipt.active_supplier_invoice"
+                            class="rounded-md border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-800 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-300"
+                        >
+                            This goods receipt is currently claimed by active supplier invoice
+                            <span class="font-mono font-medium">{{ goodsReceipt.active_supplier_invoice.invoice_number }}</span
+                            >. Cancel or void that invoice before reversing this receipt.
                         </div>
 
                         <div class="border-t pt-4">

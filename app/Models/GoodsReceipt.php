@@ -6,6 +6,7 @@ use App\Enums\GoodsReceiptStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class GoodsReceipt extends Model
@@ -71,6 +72,24 @@ class GoodsReceipt extends Model
     public function items(): HasMany
     {
         return $this->hasMany(GoodsReceiptItem::class)->orderBy('id');
+    }
+
+    /**
+     * @return BelongsToMany<SupplierInvoice, $this>
+     */
+    public function supplierInvoices(): BelongsToMany
+    {
+        return $this->belongsToMany(SupplierInvoice::class, 'supplier_invoice_goods_receipts')
+            ->withPivot('is_active_claim')
+            ->withTimestamps()
+            ->orderByDesc('supplier_invoices.id');
+    }
+
+    public function hasActiveInvoiceClaim(): bool
+    {
+        return $this->supplierInvoices()
+            ->wherePivot('is_active_claim', true)
+            ->exists();
     }
 
     /**

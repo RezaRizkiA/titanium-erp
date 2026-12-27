@@ -9,7 +9,21 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { formatCurrency, formatPaymentTerms } from '@/lib/formatters';
 import { type BreadcrumbItem, type SharedData } from '@/types';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Edit3, Eye, Lock, PackagePlus, Send, ThumbsDown, ThumbsUp, XCircle } from 'lucide-vue-next';
+import {
+    AlertTriangle,
+    ArrowLeft,
+    Ban,
+    CheckCircle2,
+    Edit3,
+    Eye,
+    FilePlus2,
+    Lock,
+    PackagePlus,
+    Send,
+    ThumbsDown,
+    ThumbsUp,
+    XCircle,
+} from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 
 interface SupplierRef {
@@ -66,6 +80,21 @@ interface LinkedGoodsReceiptRow {
     posted_at: string | null;
 }
 
+interface LinkedSupplierInvoiceRow {
+    id: number;
+    invoice_number: string;
+    supplier_invoice_number: string;
+    invoice_date: string | null;
+    due_date: string | null;
+    grand_total: string;
+    paid_amount: string;
+    balance_due: string;
+    status: string;
+    status_label: string;
+    is_overdue: boolean;
+    creator_name: string;
+}
+
 interface PurchaseOrderDetail {
     id: number;
     po_number: string;
@@ -99,6 +128,8 @@ interface PurchaseOrderDetail {
     summary: PurchaseOrderSummary;
     items: PurchaseOrderItemRow[];
     goods_receipts: LinkedGoodsReceiptRow[];
+    has_unbilled_posted_gr: boolean;
+    supplier_invoices: LinkedSupplierInvoiceRow[];
 }
 
 const props = defineProps<{
@@ -161,6 +192,26 @@ const canCloseShort = computed(() => props.purchaseOrder.status === 'partially_r
 const canCreateGoodsReceipt = computed(
     () => ['approved', 'partially_received'].includes(props.purchaseOrder.status) && can('goods-receipts.create') && hasWarehouseAccess.value,
 );
+
+const canCreateSupplierInvoice = computed(() => props.purchaseOrder.has_unbilled_posted_gr && can('supplier-invoices.create'));
+
+const invoiceBadgeClass = (status: string): string => {
+    switch (status) {
+        case 'draft':
+            return 'bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200';
+        case 'unpaid':
+            return 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
+        case 'partially_paid':
+            return 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300';
+        case 'paid':
+            return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300';
+        case 'cancelled':
+        case 'void':
+            return 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300';
+        default:
+            return 'bg-muted text-muted-foreground';
+    }
+};
 
 const goodsReceiptBadgeClass = (status: string): string => {
     switch (status) {
@@ -823,6 +874,107 @@ const statusBadgeClass = (status: string): string => {
                                         <Link
                                             v-if="can('goods-receipts.view')"
                                             :href="route('procurement.goods-receipts.show', { goodsReceipt: gr.id })"
+                                            class="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
+                                        >
+                                            <Eye class="h-3.5 w-3.5" />
+                                            View
+                                        </Link>
+                                        <span v-else class="text-xs text-muted-foreground">—</span>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <CardTitle class="text-base">Linked Supplier Invoices</CardTitle>
+                        <CardDescription>Accounts payable invoices matched against posted goods receipts for this purchase order.</CardDescription>
+                    </div>
+                    <Button v-if="canCreateSupplierInvoice" as-child variant="outline" size="sm">
+                        <Link :href="route('procurement.supplier-invoices.create', { purchase_order_id: purchaseOrder.id })">
+                            <FilePlus2 class="mr-1.5 h-4 w-4" />
+                            Create Invoice
+                        </Link>
+                    </Button>
+                </CardHeader>
+                <CardContent class="p-0">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm">
+                            <thead class="border-b bg-muted/40 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                                <tr>
+                                    <th class="px-4 py-3">Invoice #</th>
+                                    <th class="px-4 py-3">Supplier Inv #</th>
+                                    <th class="px-4 py-3">Invoice Date</th>
+                                    <th class="px-4 py-3">Due Date</th>
+                                    <th class="px-4 py-3">Status</th>
+                                    <th class="px-4 py-3 text-right">Grand Total</th>
+                                    <th class="px-4 py-3 text-right">Balance Due</th>
+                                    <th class="px-4 py-3 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr v-if="purchaseOrder.supplier_invoices.length === 0">
+                                    <td colspan="8" class="px-4 py-8 text-center text-muted-foreground">
+                                        No supplier invoices recorded for this purchase order yet.
+                                    </td>
+                                </tr>
+                                <tr v-for="inv in purchaseOrder.supplier_invoices" :key="inv.id" class="hover:bg-muted/20">
+                                    <td class="whitespace-nowrap px-4 py-3">
+                                        <Link
+                                            v-if="can('supplier-invoices.view')"
+                                            :href="route('procurement.supplier-invoices.show', { supplierInvoice: inv.id })"
+                                            class="inline-flex rounded-md border border-input bg-background px-2 py-0.5 font-mono text-xs font-medium text-primary transition-colors hover:bg-accent"
+                                        >
+                                            {{ inv.invoice_number }}
+                                        </Link>
+                                        <span v-else class="inline-flex rounded-md border bg-muted px-2 py-0.5 font-mono text-xs font-medium">
+                                            {{ inv.invoice_number }}
+                                        </span>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 font-mono text-xs">{{ inv.supplier_invoice_number }}</td>
+                                    <td class="whitespace-nowrap px-4 py-3 font-mono text-xs">{{ inv.invoice_date || '—' }}</td>
+                                    <td
+                                        :class="[
+                                            'whitespace-nowrap px-4 py-3 font-mono text-xs',
+                                            inv.is_overdue ? 'font-semibold text-rose-600 dark:text-rose-400' : '',
+                                        ]"
+                                    >
+                                        {{ inv.due_date || '—' }}
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span
+                                                :class="['inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium', invoiceBadgeClass(inv.status)]"
+                                            >
+                                                {{ inv.status_label }}
+                                            </span>
+                                            <span
+                                                v-if="inv.is_overdue"
+                                                class="inline-flex rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-medium text-rose-800 dark:bg-rose-950/70 dark:text-rose-300"
+                                            >
+                                                Overdue
+                                            </span>
+                                        </div>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right font-mono tabular-nums">
+                                        {{ formatCurrency(inv.grand_total, currencyCode) }}
+                                    </td>
+                                    <td
+                                        :class="[
+                                            'whitespace-nowrap px-4 py-3 text-right font-mono font-medium tabular-nums',
+                                            inv.is_overdue ? 'text-rose-600 dark:text-rose-400' : '',
+                                        ]"
+                                    >
+                                        {{ formatCurrency(inv.balance_due, currencyCode) }}
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right">
+                                        <Link
+                                            v-if="can('supplier-invoices.view')"
+                                            :href="route('procurement.supplier-invoices.show', { supplierInvoice: inv.id })"
                                             class="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
                                         >
                                             <Eye class="h-3.5 w-3.5" />

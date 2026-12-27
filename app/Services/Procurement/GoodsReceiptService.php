@@ -298,7 +298,16 @@ class GoodsReceiptService
                 ]);
             }
 
-            // Task 5 hooks the active SupplierInvoice claim guard here once supplier_invoice_goods_receipts exists.
+            $hasActiveClaim = DB::table('supplier_invoice_goods_receipts')
+                ->where('goods_receipt_id', $lockedGr->id)
+                ->where('is_active_claim', true)
+                ->exists();
+
+            if ($hasActiveClaim) {
+                throw ValidationException::withMessages([
+                    'status' => ['Cannot cancel a posted goods receipt that is currently claimed by an active supplier invoice.'],
+                ]);
+            }
 
             $normalizedReason = trim($reason);
             if ($normalizedReason === '') {
