@@ -11,12 +11,12 @@ use App\Http\Requests\Inventory\StoreStockOpnameRequest;
 use App\Http\Requests\Inventory\UpdateStockOpnameRequest;
 use App\Models\InventoryStock;
 use App\Models\Product;
-use App\Models\StockMovement;
 use App\Models\StockOpname;
 use App\Models\StockOpnameItem;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\Inventory\DocumentNumberGenerator;
+use App\Services\Inventory\OpeningStockEligibility;
 use App\Services\Inventory\StockLedgerEntryData;
 use App\Services\Inventory\StockLedgerService;
 use App\Support\AuditLogger;
@@ -122,13 +122,13 @@ class StockOpnameController extends Controller
         ]);
     }
 
-    public function create(Request $request): Response
+    public function create(Request $request, OpeningStockEligibility $eligibility): Response
     {
         /** @var User $user */
         $user = $request->user();
 
         return Inertia::render('inventory/stock-opnames/Create', [
-            ...$this->formOptions($user),
+            ...$this->formOptions($user, $eligibility),
             'types' => $this->typeOptions(),
             'defaultCountedAt' => now()->toDateString(),
         ]);
@@ -289,7 +289,7 @@ class StockOpnameController extends Controller
         ]);
     }
 
-    public function edit(Request $request, StockOpname $stockOpname): Response|RedirectResponse|JsonResponse
+    public function edit(Request $request, StockOpname $stockOpname, OpeningStockEligibility $eligibility): Response|RedirectResponse|JsonResponse
     {
         /** @var User $user */
         $user = $request->user();
@@ -313,7 +313,7 @@ class StockOpnameController extends Controller
         $stockOpname->load('items:id,stock_opname_id,product_id,counted_qty,unit_cost,notes');
 
         return Inertia::render('inventory/stock-opnames/Edit', [
-            ...$this->formOptions($user, $stockOpname),
+            ...$this->formOptions($user, $eligibility, $stockOpname),
             'types' => $this->typeOptions(),
             'opname' => [
                 'id' => $stockOpname->id,
@@ -414,12 +414,12 @@ class StockOpnameController extends Controller
             ->with('success', "Stock opname draft {$stockOpname->opname_number} cancelled.");
     }
 
-    public function submit(Request $request, StockOpname $stockOpname): RedirectResponse
+    public function submit(Request $request, StockOpname $stockOpname, OpeningStockEligibility $eligibility): RedirectResponse
     {
         /** @var User $user */
         $user = $request->user();
 
-        DB::transaction(function () use ($user, $stockOpname): void {
+        DB::transaction(function () use ($user, $stockOpname, $eligibility): void {
             $locked = $this->lockOpname($stockOpname);
 
             if (! $user->canAccessWarehouse((int) $locked->warehouse_id)) {
@@ -480,17 +480,11 @@ class StockOpnameController extends Controller
                     ]);
                 }
 
-                $movedProductIds = StockMovement::query()
-                    ->where('warehouse_id', $locked->warehouse_id)
-                    ->whereIn('product_id', $productIds)
-                    ->distinct()
-                    ->pluck('product_id')
-                    ->map(static fn (mixed $id): int => (int) $id)
-                    ->flip();
+                $movedProductIds = array_flip($eligibility->movedProductIds((int) $locked->warehouse_id, $productIds));
 
-                if ($movedProductIds->isNotEmpty()) {
+                if ($movedProductIds !== []) {
                     $skus = $items
-                        ->filter(static fn (StockOpnameItem $item): bool => $movedProductIds->has((int) $item->product_id))
+                        ->filter(static fn (StockOpnameItem $item): bool => isset($movedProductIds[(int) $item->product_id]))
                         ->map(static fn (StockOpnameItem $item): string => $item->product?->sku ?? "#{$item->product_id}")
                         ->values()
                         ->all();
@@ -500,22 +494,11 @@ class StockOpnameController extends Controller
                     ]);
                 }
 
-                $pendingProductIds = StockOpnameItem::query()
-                    ->whereIn('product_id', $productIds)
-                    ->whereHas('opname', function ($query) use ($locked): void {
-                        $query->where('warehouse_id', $locked->warehouse_id)
-                            ->where('type', StockOpnameType::OpeningStock->value)
-                            ->where('status', StockOpnameStatus::PendingApproval->value)
-                            ->whereKeyNot($locked->id);
-                    })
-                    ->distinct()
-                    ->pluck('product_id')
-                    ->map(static fn (mixed $id): int => (int) $id)
-                    ->flip();
+                $pendingProductIds = array_flip($eligibility->pendingProductIds((int) $locked->warehouse_id, $productIds, (int) $locked->id));
 
-                if ($pendingProductIds->isNotEmpty()) {
+                if ($pendingProductIds !== []) {
                     $skus = $items
-                        ->filter(static fn (StockOpnameItem $item): bool => $pendingProductIds->has((int) $item->product_id))
+                        ->filter(static fn (StockOpnameItem $item): bool => isset($pendingProductIds[(int) $item->product_id]))
                         ->map(static fn (StockOpnameItem $item): string => $item->product?->sku ?? "#{$item->product_id}")
                         ->values()
                         ->all();
@@ -559,12 +542,16 @@ class StockOpnameController extends Controller
             ->with('success', "Stock opname {$stockOpname->opname_number} submitted for approval.");
     }
 
-    public function approve(Request $request, StockOpname $stockOpname, StockLedgerService $ledger): RedirectResponse
-    {
+    public function approve(
+        Request $request,
+        StockOpname $stockOpname,
+        StockLedgerService $ledger,
+        OpeningStockEligibility $eligibility,
+    ): RedirectResponse {
         /** @var User $user */
         $user = $request->user();
 
-        $postedCount = DB::transaction(function () use ($user, $stockOpname, $ledger): int {
+        $postedCount = DB::transaction(function () use ($user, $stockOpname, $ledger, $eligibility): int {
             $locked = $this->lockOpname($stockOpname);
 
             if (! $user->canAccessWarehouse((int) $locked->warehouse_id)) {
@@ -619,17 +606,11 @@ class StockOpnameController extends Controller
             $movements = [];
 
             if ($locked->type === StockOpnameType::OpeningStock) {
-                $movedProductIds = StockMovement::query()
-                    ->where('warehouse_id', $warehouseId)
-                    ->whereIn('product_id', $productIds)
-                    ->distinct()
-                    ->pluck('product_id')
-                    ->map(static fn (mixed $id): int => (int) $id)
-                    ->flip();
+                $movedProductIds = array_flip($eligibility->movedProductIds($warehouseId, $productIds));
 
-                if ($movedProductIds->isNotEmpty()) {
+                if ($movedProductIds !== []) {
                     $initializedSkus = $items
-                        ->filter(static fn (StockOpnameItem $item): bool => $movedProductIds->has((int) $item->product_id))
+                        ->filter(static fn (StockOpnameItem $item): bool => isset($movedProductIds[(int) $item->product_id]))
                         ->map(static fn (StockOpnameItem $item): string => $item->product?->sku ?? "#{$item->product_id}")
                         ->values()
                         ->all();
@@ -882,7 +863,7 @@ class StockOpnameController extends Controller
      *     initializedProductIdsByWarehouse: object
      * }
      */
-    private function formOptions(User $user, ?StockOpname $editingOpname = null): array
+    private function formOptions(User $user, OpeningStockEligibility $eligibility, ?StockOpname $editingOpname = null): array
     {
         $warehousesQuery = Warehouse::query()
             ->accessibleBy($user)
@@ -932,9 +913,8 @@ class StockOpnameController extends Controller
             ->values()
             ->all();
 
-        $warehouseIds = $warehousesQuery->pluck('id')->all();
+        $warehouseIds = $warehousesQuery->pluck('id')->map(static fn (mixed $id): int => (int) $id)->values()->all();
         $stockMap = [];
-        $initializedMap = [];
 
         if ($warehouseIds !== []) {
             $stocks = InventoryStock::query()
@@ -944,45 +924,15 @@ class StockOpnameController extends Controller
             foreach ($stocks as $stock) {
                 $stockMap[(int) $stock->warehouse_id][(int) $stock->product_id] = (int) $stock->qty_on_hand;
             }
-
-            $movedPairs = StockMovement::query()
-                ->whereIn('warehouse_id', $warehouseIds)
-                ->select('warehouse_id', 'product_id')
-                ->distinct()
-                ->get();
-
-            foreach ($movedPairs as $pair) {
-                $initializedMap[(int) $pair->warehouse_id][(int) $pair->product_id] = true;
-            }
-
-            $pendingPairsQuery = StockOpnameItem::query()
-                ->join('stock_opnames', 'stock_opnames.id', '=', 'stock_opname_items.stock_opname_id')
-                ->whereIn('stock_opnames.warehouse_id', $warehouseIds)
-                ->where('stock_opnames.type', StockOpnameType::OpeningStock->value)
-                ->where('stock_opnames.status', StockOpnameStatus::PendingApproval->value);
-
-            if ($editingOpname !== null) {
-                $pendingPairsQuery->where('stock_opnames.id', '!=', $editingOpname->id);
-            }
-
-            $pendingPairs = $pendingPairsQuery
-                ->select('stock_opnames.warehouse_id', 'stock_opname_items.product_id')
-                ->distinct()
-                ->get();
-
-            foreach ($pendingPairs as $pair) {
-                $initializedMap[(int) $pair->warehouse_id][(int) $pair->product_id] = true;
-            }
         }
 
+        $initializedMap = $eligibility->initializedProductIdsByWarehouse($warehouseIds, $editingOpname?->id);
         $normalizedStockMap = [];
         $normalizedInitializedMap = [];
 
         foreach ($warehouseIds as $warehouseId) {
-            $normalizedStockMap[(string) $warehouseId] = (object) ($stockMap[(int) $warehouseId] ?? []);
-            $initializedIds = array_keys($initializedMap[(int) $warehouseId] ?? []);
-            sort($initializedIds);
-            $normalizedInitializedMap[(string) $warehouseId] = $initializedIds;
+            $normalizedStockMap[(string) $warehouseId] = (object) ($stockMap[$warehouseId] ?? []);
+            $normalizedInitializedMap[(string) $warehouseId] = $initializedMap[$warehouseId] ?? [];
         }
 
         return [

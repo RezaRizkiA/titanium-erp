@@ -2,14 +2,12 @@
 
 namespace App\Http\Requests\Inventory;
 
-use App\Enums\StockOpnameStatus;
 use App\Enums\StockOpnameType;
 use App\Enums\SystemPermission;
 use App\Models\Product;
-use App\Models\StockMovement;
 use App\Models\StockOpname;
-use App\Models\StockOpnameItem;
 use App\Models\Warehouse;
+use App\Services\Inventory\OpeningStockEligibility;
 use App\Support\QueryFilter;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
@@ -156,31 +154,11 @@ class StoreStockOpnameRequest extends FormRequest
                 $productIds = array_values(array_unique(array_values($indexedProductIds)));
                 $excludeOpnameId = $this->routeOpnameId();
 
-                $movedProductIds = StockMovement::query()
-                    ->where('warehouse_id', $warehouseId)
-                    ->whereIn('product_id', $productIds)
-                    ->distinct()
-                    ->pluck('product_id')
-                    ->map(static fn (mixed $id): int => (int) $id)
-                    ->flip();
+                $eligibility = app(OpeningStockEligibility::class);
+                $movedProductIds = array_flip($eligibility->movedProductIds($warehouseId, $productIds));
+                $pendingProductIds = array_flip($eligibility->pendingProductIds($warehouseId, $productIds, $excludeOpnameId));
 
-                $pendingProductIds = StockOpnameItem::query()
-                    ->whereIn('product_id', $productIds)
-                    ->whereHas('opname', function ($query) use ($warehouseId, $excludeOpnameId): void {
-                        $query->where('warehouse_id', $warehouseId)
-                            ->where('type', StockOpnameType::OpeningStock->value)
-                            ->where('status', StockOpnameStatus::PendingApproval->value);
-
-                        if ($excludeOpnameId !== null) {
-                            $query->whereKeyNot($excludeOpnameId);
-                        }
-                    })
-                    ->distinct()
-                    ->pluck('product_id')
-                    ->map(static fn (mixed $id): int => (int) $id)
-                    ->flip();
-
-                if ($movedProductIds->isEmpty() && $pendingProductIds->isEmpty()) {
+                if ($movedProductIds === [] && $pendingProductIds === []) {
                     return;
                 }
 
@@ -191,12 +169,12 @@ class StoreStockOpnameRequest extends FormRequest
                 foreach ($indexedProductIds as $index => $productId) {
                     $sku = $skus->get($productId) ?? "#{$productId}";
 
-                    if ($movedProductIds->has($productId)) {
+                    if (isset($movedProductIds[$productId])) {
                         $validator->errors()->add(
                             "items.{$index}.product_id",
                             "SKU {$sku} already has stock movements in this warehouse — use Periodic Count.",
                         );
-                    } elseif ($pendingProductIds->has($productId)) {
+                    } elseif (isset($pendingProductIds[$productId])) {
                         $validator->errors()->add(
                             "items.{$index}.product_id",
                             "SKU {$sku} already has a pending Opening Stock opname in this warehouse.",
