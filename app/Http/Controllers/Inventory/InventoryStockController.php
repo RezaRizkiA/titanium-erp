@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Support\QueryFilter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -27,10 +28,10 @@ class InventoryStockController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        $search = $this->queryString($request, 'search');
-        $selectedWarehouseId = $this->parsePositiveBigint($this->queryString($request, 'warehouse_id'));
-        $selectedCategoryId = $this->parsePositiveBigint($this->queryString($request, 'category_id'));
-        $rawStockStatus = $this->queryString($request, 'stock_status', 'all');
+        $search = QueryFilter::string($request, 'search');
+        $selectedWarehouseId = QueryFilter::positiveBigint(QueryFilter::string($request, 'warehouse_id'));
+        $selectedCategoryId = QueryFilter::positiveBigint(QueryFilter::string($request, 'category_id'));
+        $rawStockStatus = QueryFilter::string($request, 'stock_status', 'all');
         $stockStatus = in_array($rawStockStatus, self::STOCK_STATUS_FILTERS, true) ? $rawStockStatus : 'all';
 
         if ($selectedWarehouseId !== null && ! $user->canAccessWarehouse($selectedWarehouseId)) {
@@ -169,27 +170,5 @@ class InventoryStockController extends Controller
                 'stock_status' => $stockStatus,
             ],
         ]);
-    }
-
-    private function queryString(Request $request, string $key, string $default = ''): string
-    {
-        $value = $request->query($key, $default);
-
-        return is_string($value) ? trim($value) : $default;
-    }
-
-    private function parsePositiveBigint(string $value): ?int
-    {
-        $trimmed = trim($value);
-
-        if ($trimmed === '' || ! ctype_digit($trimmed)) {
-            return null;
-        }
-
-        if (bccomp($trimmed, '1', 0) < 0 || bccomp($trimmed, '9223372036854775807', 0) > 0) {
-            return null;
-        }
-
-        return (int) $trimmed;
     }
 }

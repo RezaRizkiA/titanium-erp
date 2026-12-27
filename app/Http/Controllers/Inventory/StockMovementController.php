@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Support\QueryFilter;
 use DateTimeImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -21,10 +22,10 @@ class StockMovementController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        $search = $this->queryString($request, 'search');
-        $selectedWarehouseId = $this->parsePositiveBigint($this->queryString($request, 'warehouse_id'));
-        $selectedProductId = $this->parsePositiveBigint($this->queryString($request, 'product_id'));
-        $rawMovementType = $this->queryString($request, 'movement_type');
+        $search = QueryFilter::string($request, 'search');
+        $selectedWarehouseId = QueryFilter::positiveBigint(QueryFilter::string($request, 'warehouse_id'));
+        $selectedProductId = QueryFilter::positiveBigint(QueryFilter::string($request, 'product_id'));
+        $rawMovementType = QueryFilter::string($request, 'movement_type');
         $movementType = StockMovementType::tryFrom($rawMovementType);
 
         if ($selectedWarehouseId !== null && ! $user->canAccessWarehouse($selectedWarehouseId)) {
@@ -207,27 +208,5 @@ class StockMovementController extends Controller
         }
 
         return [$trimmed, $parsed];
-    }
-
-    private function queryString(Request $request, string $key, string $default = ''): string
-    {
-        $value = $request->query($key, $default);
-
-        return is_string($value) ? trim($value) : $default;
-    }
-
-    private function parsePositiveBigint(string $value): ?int
-    {
-        $trimmed = trim($value);
-
-        if ($trimmed === '' || ! ctype_digit($trimmed)) {
-            return null;
-        }
-
-        if (bccomp($trimmed, '1', 0) < 0 || bccomp($trimmed, '9223372036854775807', 0) > 0) {
-            return null;
-        }
-
-        return (int) $trimmed;
     }
 }
