@@ -105,6 +105,14 @@ class SalesInvoice extends Model
     }
 
     /**
+     * @return HasMany<CustomerPayment, $this>
+     */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(CustomerPayment::class)->orderBy('id');
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function creator(): BelongsTo

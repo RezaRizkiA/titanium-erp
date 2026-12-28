@@ -2,9 +2,12 @@
 
 namespace App\Services\Sales;
 
+use App\Enums\CustomerPaymentStatus;
 use App\Enums\DeliveryOrderStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\SalesInvoiceStatus;
 use App\Enums\SalesOrderStatus;
+use App\Models\CustomerPayment;
 use App\Models\DeliveryOrder;
 use App\Models\SalesInvoice;
 use App\Models\SalesOrder;
@@ -406,6 +409,177 @@ class SalesInvoiceService
 
             return $lockedInvoice;
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function recordPayment(User $actor, SalesInvoice $invoice, array $data): CustomerPayment
+    {
+        return DB::transaction(function () use ($actor, $invoice, $data): CustomerPayment {
+            $lockedInvoice = $this->lockSalesInvoice((int) $invoice->id);
+
+            if (! in_array($lockedInvoice->status, [SalesInvoiceStatus::Unpaid, SalesInvoiceStatus::PartiallyPaid], true)) {
+                throw ValidationException::withMessages([
+                    'status' => ['Payments can only be recorded for unpaid or partially paid sales invoices.'],
+                ]);
+            }
+
+            $rawAmount = $data['amount'] ?? null;
+            if (! is_numeric($rawAmount)) {
+                throw ValidationException::withMessages([
+                    'amount' => ['The payment amount must be a valid positive number.'],
+                ]);
+            }
+
+            $amountString = trim((string) $rawAmount);
+            if (! preg_match('/^\d{1,13}(\.\d{1,2})?$/', $amountString)) {
+                throw ValidationException::withMessages([
+                    'amount' => ['The payment amount may have at most 2 decimal places and up to 13 integer digits.'],
+                ]);
+            }
+
+            $amount = bcadd($amountString, '0', 2);
+            if (bccomp($amount, '0', 2) <= 0) {
+                throw ValidationException::withMessages([
+                    'amount' => ['The payment amount must be greater than zero.'],
+                ]);
+            }
+
+            $balanceDue = bcsub((string) $lockedInvoice->grand_total, (string) $lockedInvoice->paid_amount, 2);
+            if (bccomp($amount, $balanceDue, 2) > 0) {
+                throw ValidationException::withMessages([
+                    'amount' => ["The payment amount ({$amount}) exceeds the remaining balance due ({$balanceDue})."],
+                ]);
+            }
+
+            $paymentDate = trim((string) ($data['payment_date'] ?? ''));
+            $parsedDate = CarbonImmutable::createFromFormat('!Y-m-d', $paymentDate);
+            $year = $parsedDate !== false ? (int) $parsedDate->format('Y') : 0;
+            if ($parsedDate === false || $parsedDate->format('Y-m-d') !== $paymentDate || $year < 1900 || $year > 9999) {
+                throw ValidationException::withMessages([
+                    'payment_date' => ['The payment date must be a valid YYYY-MM-DD date.'],
+                ]);
+            }
+
+            $methodValue = $data['payment_method'] instanceof PaymentMethod
+                ? $data['payment_method']->value
+                : (string) ($data['payment_method'] ?? '');
+            $paymentMethod = PaymentMethod::tryFrom($methodValue);
+            if ($paymentMethod === null) {
+                throw ValidationException::withMessages([
+                    'payment_method' => ['The selected payment method is invalid.'],
+                ]);
+            }
+
+            $paymentNumber = $this->numberGenerator->generate('RCP');
+
+            $payment = CustomerPayment::query()->create([
+                'payment_number' => $paymentNumber,
+                'sales_invoice_id' => $lockedInvoice->id,
+                'payment_date' => $paymentDate,
+                'amount' => $amount,
+                'payment_method' => $paymentMethod,
+                'reference_number' => $this->nullableTrimmed($data['reference_number'] ?? null),
+                'notes' => $this->nullableTrimmed($data['notes'] ?? null),
+                'status' => CustomerPaymentStatus::Posted,
+                'created_by' => $actor->id,
+            ]);
+
+            $this->recomputeInvoicePaymentState($lockedInvoice);
+
+            AuditLogger::record(
+                'CustomerPayment',
+                'created',
+                "Recorded customer payment {$payment->payment_number} ({$amount}) for sales invoice {$lockedInvoice->invoice_number}.",
+                $payment,
+                [
+                    'payment_number' => $payment->payment_number,
+                    'invoice_number' => $lockedInvoice->invoice_number,
+                    'amount' => $amount,
+                    'payment_method' => $paymentMethod->value,
+                ],
+                $actor,
+            );
+
+            return $payment;
+        });
+    }
+
+    public function voidPayment(User $actor, CustomerPayment $payment, string $reason): CustomerPayment
+    {
+        return DB::transaction(function () use ($actor, $payment, $reason): CustomerPayment {
+            // Canonical lock order: lock sales_invoices FIRST, then customer_payments.
+            $lockedInvoice = $this->lockSalesInvoice((int) $payment->sales_invoice_id);
+
+            $lockedPayment = CustomerPayment::query()
+                ->whereKey($payment->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedPayment->status !== CustomerPaymentStatus::Posted) {
+                throw ValidationException::withMessages([
+                    'status' => ['Only posted payments can be voided.'],
+                ]);
+            }
+
+            $normalizedReason = trim($reason);
+            if ($normalizedReason === '') {
+                throw ValidationException::withMessages([
+                    'void_reason' => ['The void reason field is required.'],
+                ]);
+            }
+
+            $lockedPayment->update([
+                'status' => CustomerPaymentStatus::Void,
+                'voided_by' => $actor->id,
+                'voided_at' => now(),
+                'void_reason' => $normalizedReason,
+            ]);
+
+            $this->recomputeInvoicePaymentState($lockedInvoice);
+
+            AuditLogger::record(
+                'CustomerPayment',
+                'voided',
+                "Voided customer payment {$lockedPayment->payment_number} for sales invoice {$lockedInvoice->invoice_number}.",
+                $lockedPayment,
+                [
+                    'payment_number' => $lockedPayment->payment_number,
+                    'invoice_number' => $lockedInvoice->invoice_number,
+                    'amount' => bcadd((string) $lockedPayment->amount, '0', 2),
+                    'payment_method' => $lockedPayment->payment_method->value,
+                    'void_reason' => $normalizedReason,
+                ],
+                $actor,
+            );
+
+            return $lockedPayment;
+        });
+    }
+
+    private function recomputeInvoicePaymentState(SalesInvoice $lockedInvoice): void
+    {
+        $rawSum = CustomerPayment::query()
+            ->where('sales_invoice_id', $lockedInvoice->id)
+            ->where('status', CustomerPaymentStatus::Posted->value)
+            ->sum('amount');
+
+        $paidAmount = bcadd((string) ($rawSum ?? '0'), '0', 2);
+        $grandTotal = bcadd((string) $lockedInvoice->grand_total, '0', 2);
+
+        if (bccomp($paidAmount, $grandTotal, 2) === 0) {
+            $nextStatus = SalesInvoiceStatus::Paid;
+        } elseif (bccomp($paidAmount, '0', 2) > 0) {
+            $nextStatus = SalesInvoiceStatus::PartiallyPaid;
+        } else {
+            $nextStatus = SalesInvoiceStatus::Unpaid;
+        }
+
+        $lockedInvoice->update([
+            'paid_amount' => $paidAmount,
+            'status' => $nextStatus,
+        ]);
     }
 
     private function lockSalesOrderById(int $salesOrderId): SalesOrder

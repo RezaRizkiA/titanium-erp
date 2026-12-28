@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\SystemPermission;
+use App\Http\Controllers\Sales\CustomerPaymentController;
 use App\Http\Controllers\Sales\DeliveryOrderController;
 use App\Http\Controllers\Sales\SalesInvoiceController;
 use App\Http\Controllers\Sales\SalesOrderController;
@@ -125,3 +126,15 @@ Route::post('/sales-invoices/{salesInvoice}/post', [SalesInvoiceController::clas
 Route::post('/sales-invoices/{salesInvoice}/void', [SalesInvoiceController::class, 'void'])
     ->middleware('permission:'.SystemPermission::SalesInvoicesVoid->value)
     ->name('sales-invoices.void');
+
+Route::get('/customer-payments', [CustomerPaymentController::class, 'index'])
+    ->middleware('permission:'.SystemPermission::CustomerPaymentsView->value)
+    ->name('customer-payments.index');
+
+Route::post('/sales-invoices/{salesInvoice}/payments', [CustomerPaymentController::class, 'store'])
+    ->middleware('permission:'.SystemPermission::CustomerPaymentsCreate->value)
+    ->name('sales-invoices.payments.store');
+
+Route::post('/customer-payments/{customerPayment}/void', [CustomerPaymentController::class, 'void'])
+    ->middleware('permission:'.SystemPermission::CustomerPaymentsVoid->value)
+    ->name('customer-payments.void');

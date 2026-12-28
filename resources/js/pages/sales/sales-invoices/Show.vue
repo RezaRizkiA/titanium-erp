@@ -3,13 +3,14 @@ import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { usePermission } from '@/composables/usePermission';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { formatCurrency, formatPaymentTerms } from '@/lib/formatters';
 import { type BreadcrumbItem, type SharedData } from '@/types';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Edit3, Eye, Send, Trash2, XCircle } from 'lucide-vue-next';
+import { AlertTriangle, ArrowLeft, Ban, Banknote, CheckCircle2, Edit3, Eye, Send, Trash2, Undo2, XCircle } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 
 interface CustomerRef {
@@ -103,9 +104,35 @@ interface SalesInvoiceDetail {
     delivery_orders: LinkedDeliveryOrderRow[];
 }
 
+interface PaymentRow {
+    id: number;
+    payment_number: string;
+    payment_date: string | null;
+    amount: string;
+    payment_method: string;
+    payment_method_label: string;
+    reference_number: string | null;
+    notes: string | null;
+    status: 'posted' | 'void';
+    status_label: string;
+    created_by: string;
+    created_at: string | null;
+    voided_by: string | null;
+    voided_at: string | null;
+    void_reason: string | null;
+}
+
+interface OptionItem {
+    value: string;
+    label: string;
+}
+
 const props = defineProps<{
     canViewMargin: boolean;
     invoice: SalesInvoiceDetail;
+    payments: PaymentRow[];
+    paymentMethods: OptionItem[];
+    defaultPaymentDate: string;
 }>();
 
 const breadcrumbs: BreadcrumbItem[] = [
@@ -132,11 +159,18 @@ const errorMessages = computed(() => {
 
 const canManageDraft = computed(() => props.invoice.status === 'draft' && can('sales-invoices.create'));
 const canPost = computed(() => props.invoice.status === 'draft' && can('sales-invoices.post'));
-const canVoid = computed(() => props.invoice.status === 'unpaid' && props.invoice.paid_amount === '0.00' && can('sales-invoices.void'));
+const canVoid = computed(() => props.invoice.status === 'unpaid' && Number(props.invoice.paid_amount) === 0 && can('sales-invoices.void'));
+const canRecordPayment = computed(
+    () => (props.invoice.status === 'unpaid' || props.invoice.status === 'partially_paid') && can('customer-payments.create'),
+);
+const canVoidPayment = computed(() => can('customer-payments.void'));
 
 const showPostDialog = ref(false);
 const showCancelDraftDialog = ref(false);
 const showVoidDialog = ref(false);
+const showRecordPaymentDialog = ref(false);
+const showVoidPaymentDialog = ref(false);
+const selectedPaymentToVoid = ref<PaymentRow | null>(null);
 const actionProcessing = ref(false);
 
 const cancelDraftForm = useForm({
@@ -147,7 +181,23 @@ const voidForm = useForm({
     void_reason: '',
 });
 
-const anyReasonDialogOpen = computed(() => showCancelDraftDialog.value || showVoidDialog.value);
+const paymentForm = useForm({
+    payment_date: props.defaultPaymentDate,
+    amount: props.invoice.balance_due,
+    payment_method: props.paymentMethods[0]?.value ?? 'bank_transfer',
+    reference_number: '',
+    notes: '',
+});
+
+const paymentStatusError = computed(() => (paymentForm.errors as Record<string, string | undefined>).status);
+
+const voidPaymentForm = useForm({
+    void_reason: '',
+});
+
+const anyReasonDialogOpen = computed(
+    () => showCancelDraftDialog.value || showVoidDialog.value || showRecordPaymentDialog.value || showVoidPaymentDialog.value,
+);
 
 const otherFormErrors = (errors: Record<string, string | undefined>, excludeKey: string): string[] => {
     return Object.entries(errors)
@@ -189,6 +239,61 @@ const confirmVoid = (): void => {
             voidForm.clearErrors();
         },
     });
+};
+
+const openRecordPaymentDialog = (): void => {
+    paymentForm.clearErrors();
+    paymentForm.payment_date = props.defaultPaymentDate;
+    paymentForm.amount = props.invoice.balance_due;
+    paymentForm.payment_method = props.paymentMethods[0]?.value ?? 'bank_transfer';
+    paymentForm.reference_number = '';
+    paymentForm.notes = '';
+    showRecordPaymentDialog.value = true;
+};
+
+const submitRecordPayment = (): void => {
+    paymentForm.post(route('sales.sales-invoices.payments.store', { salesInvoice: props.invoice.id }), {
+        preserveScroll: true,
+        onSuccess: () => {
+            showRecordPaymentDialog.value = false;
+            paymentForm.reset();
+            paymentForm.clearErrors();
+        },
+    });
+};
+
+const openVoidPaymentDialog = (payment: PaymentRow): void => {
+    selectedPaymentToVoid.value = payment;
+    voidPaymentForm.reset();
+    voidPaymentForm.clearErrors();
+    showVoidPaymentDialog.value = true;
+};
+
+const confirmVoidPayment = (): void => {
+    if (!selectedPaymentToVoid.value) {
+        return;
+    }
+
+    voidPaymentForm.post(route('sales.customer-payments.void', { customerPayment: selectedPaymentToVoid.value.id }), {
+        preserveScroll: true,
+        onSuccess: () => {
+            showVoidPaymentDialog.value = false;
+            selectedPaymentToVoid.value = null;
+            voidPaymentForm.reset();
+            voidPaymentForm.clearErrors();
+        },
+    });
+};
+
+const paymentStatusBadgeClass = (status: string): string => {
+    switch (status) {
+        case 'posted':
+            return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300';
+        case 'void':
+            return 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300';
+        default:
+            return 'bg-muted text-muted-foreground';
+    }
 };
 
 const formatDateTime = (value: string | null): string => {
@@ -576,7 +681,7 @@ const statusBadgeClass = (status: string): string => {
                                     <td class="px-4 py-2 text-right font-mono font-medium tabular-nums">
                                         {{ formatCurrency(invoice.subtotal, currencyCode) }}
                                     </td>
-                                    <td v-if="canViewMargin" class="px-4 py-2 text-right font-mono text-muted-foreground tabular-nums">
+                                    <td v-if="canViewMargin" class="px-4 py-2 text-right font-mono tabular-nums text-muted-foreground">
                                         {{ invoice.total_cogs !== null ? formatCurrency(invoice.total_cogs, currencyCode) : '—' }}
                                     </td>
                                 </tr>
@@ -603,7 +708,9 @@ const statusBadgeClass = (status: string): string => {
             <Card>
                 <CardHeader>
                     <CardTitle class="text-base">Linked Delivery Orders</CardTitle>
-                    <CardDescription>Audit trail of delivery orders claimed by this sales invoice (historical rows are preserved on cancel/void).</CardDescription>
+                    <CardDescription
+                        >Audit trail of delivery orders claimed by this sales invoice (historical rows are preserved on cancel/void).</CardDescription
+                    >
                 </CardHeader>
                 <CardContent class="p-0">
                     <div class="overflow-x-auto">
@@ -662,6 +769,92 @@ const statusBadgeClass = (status: string): string => {
                                             <Eye class="h-3.5 w-3.5" />
                                             View
                                         </Link>
+                                        <span v-else class="text-xs text-muted-foreground">—</span>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <CardTitle class="text-base">Payment History</CardTitle>
+                        <CardDescription>Immutable AR receipt ledger for this invoice. Void a posted receipt to reverse its effect.</CardDescription>
+                    </div>
+                    <Button v-if="canRecordPayment" variant="outline" size="sm" @click="openRecordPaymentDialog">
+                        <Banknote class="mr-1.5 h-4 w-4" />
+                        Record Payment
+                    </Button>
+                </CardHeader>
+                <CardContent class="p-0">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm">
+                            <thead class="border-b bg-muted/40 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                                <tr>
+                                    <th class="px-4 py-3">Receipt #</th>
+                                    <th class="px-4 py-3">Date</th>
+                                    <th class="px-4 py-3">Method &amp; Ref</th>
+                                    <th class="px-4 py-3">Status</th>
+                                    <th class="px-4 py-3 text-right">Amount</th>
+                                    <th class="px-4 py-3">Recorded By</th>
+                                    <th class="px-4 py-3 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr v-if="payments.length === 0">
+                                    <td colspan="7" class="px-4 py-8 text-center text-muted-foreground">No payments recorded yet.</td>
+                                </tr>
+                                <tr v-for="payment in payments" :key="payment.id" class="hover:bg-muted/20">
+                                    <td class="whitespace-nowrap px-4 py-3">
+                                        <span class="inline-flex rounded-md border bg-muted px-2 py-0.5 font-mono text-xs font-medium">
+                                            {{ payment.payment_number }}
+                                        </span>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 font-mono text-xs">{{ payment.payment_date || '—' }}</td>
+                                    <td class="px-4 py-3">
+                                        <div class="text-xs font-medium">{{ payment.payment_method_label }}</div>
+                                        <div class="font-mono text-[11px] text-muted-foreground">{{ payment.reference_number || '—' }}</div>
+                                        <div v-if="payment.notes" class="mt-0.5 text-[11px] text-muted-foreground">{{ payment.notes }}</div>
+                                    </td>
+                                    <td class="px-4 py-3">
+                                        <span
+                                            :class="[
+                                                'inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium',
+                                                paymentStatusBadgeClass(payment.status),
+                                            ]"
+                                        >
+                                            {{ payment.status_label }}
+                                        </span>
+                                        <div v-if="payment.status === 'void' && payment.void_reason" class="mt-1 text-[11px] text-muted-foreground">
+                                            Reason: {{ payment.void_reason }}
+                                        </div>
+                                    </td>
+                                    <td
+                                        :class="[
+                                            'whitespace-nowrap px-4 py-3 text-right font-mono font-medium tabular-nums',
+                                            payment.status === 'void' ? 'text-muted-foreground line-through' : '',
+                                        ]"
+                                    >
+                                        {{ formatCurrency(payment.amount, currencyCode) }}
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
+                                        <div>{{ payment.created_by }}</div>
+                                        <div v-if="payment.voided_by" class="text-[11px]">Voided: {{ payment.voided_by }}</div>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right">
+                                        <Button
+                                            v-if="payment.status === 'posted' && canVoidPayment"
+                                            variant="outline"
+                                            size="sm"
+                                            class="h-7 px-2.5 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                                            @click="openVoidPaymentDialog(payment)"
+                                        >
+                                            <Undo2 class="mr-1 h-3.5 w-3.5" />
+                                            Void
+                                        </Button>
                                         <span v-else class="text-xs text-muted-foreground">—</span>
                                     </td>
                                 </tr>
@@ -764,6 +957,162 @@ const statusBadgeClass = (status: string): string => {
                         <Button type="button" variant="outline" :disabled="voidForm.processing" @click="showVoidDialog = false">Cancel</Button>
                         <Button type="submit" variant="destructive" :disabled="voidForm.processing">
                             {{ voidForm.processing ? 'Voiding...' : 'Void Invoice' }}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+
+        <Dialog
+            :open="showRecordPaymentDialog"
+            @update:open="
+                (open) => {
+                    showRecordPaymentDialog = open;
+                    if (!open) paymentForm.clearErrors();
+                }
+            "
+        >
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Record Customer Payment</DialogTitle>
+                    <DialogDescription>
+                        Record a receipt against {{ invoice.invoice_number }}. Remaining balance due:
+                        <span class="font-mono font-semibold text-foreground">{{ formatCurrency(invoice.balance_due, currencyCode) }}</span
+                        >.
+                    </DialogDescription>
+                </DialogHeader>
+                <form class="space-y-4" @submit.prevent="submitRecordPayment">
+                    <div
+                        v-if="paymentStatusError"
+                        class="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                    >
+                        {{ paymentStatusError }}
+                    </div>
+
+                    <div class="grid gap-4 sm:grid-cols-2">
+                        <div class="grid gap-1.5">
+                            <Label for="cpay-date">Payment Date</Label>
+                            <Input id="cpay-date" v-model="paymentForm.payment_date" type="date" required />
+                            <InputError :message="paymentForm.errors.payment_date" />
+                        </div>
+
+                        <div class="grid gap-1.5">
+                            <Label for="cpay-amount">Amount ({{ currencyCode }})</Label>
+                            <Input
+                                id="cpay-amount"
+                                v-model="paymentForm.amount"
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                :max="invoice.balance_due"
+                                required
+                            />
+                            <InputError :message="paymentForm.errors.amount" />
+                        </div>
+                    </div>
+
+                    <div class="grid gap-4 sm:grid-cols-2">
+                        <div class="grid gap-1.5">
+                            <Label for="cpay-method">Payment Method</Label>
+                            <select
+                                id="cpay-method"
+                                v-model="paymentForm.payment_method"
+                                required
+                                class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                            >
+                                <option v-for="option in paymentMethods" :key="option.value" :value="option.value">
+                                    {{ option.label }}
+                                </option>
+                            </select>
+                            <InputError :message="paymentForm.errors.payment_method" />
+                        </div>
+
+                        <div class="grid gap-1.5">
+                            <Label for="cpay-reference">Reference Number (Optional)</Label>
+                            <Input
+                                id="cpay-reference"
+                                v-model="paymentForm.reference_number"
+                                maxlength="100"
+                                placeholder="Bank ref, giro #, cheque #..."
+                            />
+                            <InputError :message="paymentForm.errors.reference_number" />
+                        </div>
+                    </div>
+
+                    <div class="grid gap-1.5">
+                        <Label for="cpay-notes">Notes (Optional)</Label>
+                        <textarea
+                            id="cpay-notes"
+                            v-model="paymentForm.notes"
+                            rows="2"
+                            maxlength="2000"
+                            placeholder="Optional payment note..."
+                            class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        />
+                        <InputError :message="paymentForm.errors.notes" />
+                    </div>
+
+                    <DialogFooter>
+                        <Button type="button" variant="outline" @click="showRecordPaymentDialog = false">Cancel</Button>
+                        <Button type="submit" :disabled="paymentForm.processing">Save Payment</Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+
+        <Dialog
+            :open="showVoidPaymentDialog"
+            @update:open="
+                (open) => {
+                    showVoidPaymentDialog = open;
+                    if (!open) {
+                        voidPaymentForm.clearErrors();
+                        selectedPaymentToVoid = null;
+                    }
+                }
+            "
+        >
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Void Customer Payment?</DialogTitle>
+                    <DialogDescription v-if="selectedPaymentToVoid">
+                        Voiding receipt <span class="font-mono font-semibold">{{ selectedPaymentToVoid.payment_number }}</span> ({{
+                            formatCurrency(selectedPaymentToVoid.amount, currencyCode)
+                        }}) will recalculate the paid amount and status of {{ invoice.invoice_number }}.
+                    </DialogDescription>
+                </DialogHeader>
+                <form class="space-y-4" @submit.prevent="confirmVoidPayment">
+                    <div
+                        v-if="otherFormErrors(voidPaymentForm.errors as Record<string, string | undefined>, 'void_reason').length > 0"
+                        class="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                    >
+                        <ul class="list-disc space-y-0.5 pl-4">
+                            <li
+                                v-for="(msg, index) in otherFormErrors(voidPaymentForm.errors as Record<string, string | undefined>, 'void_reason')"
+                                :key="index"
+                            >
+                                {{ msg }}
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div class="grid gap-1.5">
+                        <Label for="cpay-void-reason">Void Reason (Required)</Label>
+                        <textarea
+                            id="cpay-void-reason"
+                            v-model="voidPaymentForm.void_reason"
+                            rows="3"
+                            maxlength="500"
+                            required
+                            placeholder="Explain why this customer payment is being voided..."
+                            class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        />
+                        <InputError :message="voidPaymentForm.errors.void_reason" />
+                    </div>
+                    <DialogFooter>
+                        <Button type="button" variant="outline" @click="showVoidPaymentDialog = false">Keep Posted</Button>
+                        <Button type="submit" variant="destructive" :disabled="voidPaymentForm.processing || !voidPaymentForm.void_reason.trim()">
+                            Confirm Void Payment
                         </Button>
                     </DialogFooter>
                 </form>

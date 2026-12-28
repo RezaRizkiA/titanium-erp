@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Sales;
 
 use App\Enums\DeliveryOrderStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\SalesInvoiceStatus;
 use App\Enums\SalesOrderStatus;
 use App\Enums\SystemPermission;
@@ -11,6 +12,7 @@ use App\Http\Requests\Sales\StoreSalesInvoiceRequest;
 use App\Http\Requests\Sales\UpdateSalesInvoiceRequest;
 use App\Http\Requests\Sales\VoidSalesInvoiceRequest;
 use App\Models\Customer;
+use App\Models\CustomerPayment;
 use App\Models\DeliveryOrder;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceItem;
@@ -237,6 +239,9 @@ class SalesInvoiceController extends Controller
                 ->withCount('items')
                 ->withSum('items as total_quantity', 'quantity')
                 ->orderBy('delivery_orders.id'),
+            'payments' => static fn ($query) => $query
+                ->with(['creator:id,name', 'voider:id,name'])
+                ->orderByDesc('id'),
             'creator:id,name',
             'poster:id,name',
             'canceller:id,name',
@@ -303,6 +308,24 @@ class SalesInvoiceController extends Controller
             ];
         })->values()->all();
 
+        $payments = $salesInvoice->payments->map(static fn (CustomerPayment $payment): array => [
+            'id' => $payment->id,
+            'payment_number' => $payment->payment_number,
+            'payment_date' => $payment->payment_date?->toDateString(),
+            'amount' => bcadd((string) $payment->amount, '0', 2),
+            'payment_method' => $payment->payment_method->value,
+            'payment_method_label' => $payment->payment_method->label(),
+            'reference_number' => $payment->reference_number,
+            'notes' => $payment->notes,
+            'status' => $payment->status->value,
+            'status_label' => $payment->status->label(),
+            'created_by' => $payment->creator?->name ?? 'System',
+            'created_at' => $payment->created_at?->toIso8601String(),
+            'voided_by' => $payment->voider?->name,
+            'voided_at' => $payment->voided_at?->toIso8601String(),
+            'void_reason' => $payment->void_reason,
+        ])->values()->all();
+
         return Inertia::render('sales/sales-invoices/Show', [
             'canViewMargin' => $canViewMargin,
             'invoice' => [
@@ -346,6 +369,9 @@ class SalesInvoiceController extends Controller
                 'items' => $items,
                 'delivery_orders' => $linkedDeliveryOrders,
             ],
+            'payments' => $payments,
+            'paymentMethods' => PaymentMethod::options(),
+            'defaultPaymentDate' => now()->toDateString(),
         ]);
     }
 
