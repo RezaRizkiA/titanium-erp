@@ -179,6 +179,12 @@ const deliveryProgressPercent = computed(() => {
     return Math.min(100, Math.round((props.salesOrder.summary.total_delivered_qty / props.salesOrder.summary.total_ordered_qty) * 100));
 });
 
+const isPreConfirm = computed(() => props.salesOrder.status === 'draft' || props.salesOrder.status === 'pending_credit_approval');
+
+const displayedCreditTriggers = computed(() =>
+    props.salesOrder.status === 'draft' ? (props.creditSummary?.triggers ?? []) : props.salesOrder.credit_check_triggers,
+);
+
 const triggerLabel = (trigger: string): string => {
     switch (trigger) {
         case 'over_credit_limit':
@@ -566,18 +572,24 @@ const statusBadgeClass = (status: string): string => {
                                 COD Customer
                             </span>
                             <span
-                                v-else-if="creditSummary.can_auto_confirm"
+                                v-else-if="isPreConfirm && creditSummary.can_auto_confirm"
                                 class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
                             >
                                 <CheckCircle2 class="h-3.5 w-3.5" />
                                 Within Credit Policy
                             </span>
                             <span
-                                v-else
+                                v-else-if="isPreConfirm"
                                 class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
                             >
                                 <ShieldAlert class="h-3.5 w-3.5" />
                                 Credit Approval Required
+                            </span>
+                            <span
+                                v-else
+                                class="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                            >
+                                {{ creditSummary.can_auto_confirm ? 'Customer Within Limit' : 'Customer Over Limit' }}
                             </span>
                         </div>
                     </div>
@@ -616,13 +628,12 @@ const statusBadgeClass = (status: string): string => {
                         </div>
                     </div>
 
-                    <div
-                        v-if="creditSummary.triggers.length > 0 || salesOrder.credit_check_triggers.length > 0"
-                        class="flex flex-wrap items-center gap-2 border-t pt-3"
-                    >
-                        <span class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Triggers:</span>
+                    <div v-if="displayedCreditTriggers.length > 0" class="flex flex-wrap items-center gap-2 border-t pt-3">
+                        <span class="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                            {{ salesOrder.status === 'draft' ? 'Projected Triggers:' : 'Recorded Triggers:' }}
+                        </span>
                         <span
-                            v-for="trigger in salesOrder.credit_check_triggers.length > 0 ? salesOrder.credit_check_triggers : creditSummary.triggers"
+                            v-for="trigger in displayedCreditTriggers"
                             :key="trigger"
                             class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
                         >
