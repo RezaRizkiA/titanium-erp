@@ -113,6 +113,14 @@ class SalesOrder extends Model
     }
 
     /**
+     * @return HasMany<DeliveryOrder, $this>
+     */
+    public function deliveryOrders(): HasMany
+    {
+        return $this->hasMany(DeliveryOrder::class);
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function creator(): BelongsTo

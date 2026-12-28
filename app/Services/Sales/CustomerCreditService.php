@@ -2,16 +2,19 @@
 
 namespace App\Services\Sales;
 
+use App\Enums\DeliveryOrderStatus;
 use App\Enums\SalesOrderStatus;
 use App\Models\Customer;
 use App\Models\SalesOrder;
+use Illuminate\Support\Facades\DB;
 
 class CustomerCreditService
 {
     /**
-     * Evaluate customer credit exposure and escalation triggers (Stage 1: Sales Orders only).
+     * Evaluate customer credit exposure and escalation triggers (Stage 2: Sales Orders + closed SO posted Delivery Orders).
      *
      * Callers mutating state must hold a row lock on the customer record before invoking this method.
+     * Task 5 wires sales_invoices for unpaid_ar, unbilled_active_so deductions, and excluding invoiced DOs from unbilled_closed_so.
      *
      * @return array{
      *     credit_limit: string,
@@ -60,7 +63,7 @@ class CustomerCreditService
         $activeUnpaidInvoicesCount = 0;
         $overdueInvoicesCount = 0;
         $overdueAr = '0.00';
-        $unbilledClosedSo = '0.00';
+        $unbilledClosedSo = $this->calculateUnbilledClosedSo($customer, $excludeSalesOrderId);
 
         $currentExposure = bcadd(bcadd($unpaidAr, $unbilledActiveSo, 2), $unbilledClosedSo, 2);
         $projectedExposure = bcadd($currentExposure, $normalizedAdditional, 2);
@@ -94,5 +97,67 @@ class CustomerCreditService
             'triggers' => $triggers,
             'can_auto_confirm' => $triggers === [],
         ];
+    }
+
+    /**
+     * Sum gross value (DPP + PPN at so.tax_rate) of posted DO items on closed SOs.
+     * Task 5 refines this to exclude DOs claimed by posted sales invoices.
+     */
+    private function calculateUnbilledClosedSo(Customer $customer, ?int $excludeSalesOrderId): string
+    {
+        $closedSoQuery = SalesOrder::query()
+            ->where('customer_id', $customer->id)
+            ->where('status', SalesOrderStatus::Closed->value);
+
+        if ($excludeSalesOrderId !== null) {
+            $closedSoQuery->whereKeyNot($excludeSalesOrderId);
+        }
+
+        $closedOrders = $closedSoQuery->get(['id', 'tax_rate']);
+        if ($closedOrders->isEmpty()) {
+            return '0.00';
+        }
+
+        $closedOrderIds = $closedOrders->pluck('id')->all();
+
+        $deliveredRows = DB::table('delivery_order_items')
+            ->join('delivery_orders', 'delivery_orders.id', '=', 'delivery_order_items.delivery_order_id')
+            ->join('sales_order_items', 'sales_order_items.id', '=', 'delivery_order_items.sales_order_item_id')
+            ->whereIn('delivery_orders.sales_order_id', $closedOrderIds)
+            ->where('delivery_orders.status', DeliveryOrderStatus::Posted->value)
+            ->get([
+                'delivery_orders.sales_order_id',
+                'delivery_order_items.quantity',
+                'sales_order_items.unit_price',
+            ]);
+
+        if ($deliveredRows->isEmpty()) {
+            return '0.00';
+        }
+
+        /** @var array<int, string> $dppBySoId */
+        $dppBySoId = [];
+
+        foreach ($deliveredRows as $row) {
+            $soId = (int) $row->sales_order_id;
+            $unitPrice = bcadd((string) $row->unit_price, '0', 2);
+            $lineDpp = bcmul((string) (int) $row->quantity, $unitPrice, 2);
+            $dppBySoId[$soId] = bcadd($dppBySoId[$soId] ?? '0.00', $lineDpp, 2);
+        }
+
+        $total = '0.00';
+
+        foreach ($closedOrders as $closedOrder) {
+            $dpp = $dppBySoId[(int) $closedOrder->id] ?? '0.00';
+            if (bccomp($dpp, '0.00', 2) <= 0) {
+                continue;
+            }
+
+            $tax = SalesOrderService::calculateTaxAmount($dpp, (string) $closedOrder->tax_rate);
+            $gross = bcadd($dpp, $tax, 2);
+            $total = bcadd($total, $gross, 2);
+        }
+
+        return $total;
     }
 }

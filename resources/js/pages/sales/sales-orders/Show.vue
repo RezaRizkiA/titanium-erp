@@ -9,7 +9,21 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { formatCurrency, formatPaymentTerms } from '@/lib/formatters';
 import { type BreadcrumbItem, type SharedData } from '@/types';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Edit3, Lock, Send, ShieldAlert, ThumbsDown, ThumbsUp, XCircle } from 'lucide-vue-next';
+import {
+    AlertTriangle,
+    ArrowLeft,
+    Ban,
+    CheckCircle2,
+    Edit3,
+    Eye,
+    Lock,
+    Send,
+    ShieldAlert,
+    ThumbsDown,
+    ThumbsUp,
+    Truck,
+    XCircle,
+} from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 
 interface CustomerRef {
@@ -73,6 +87,21 @@ interface CreditSummary {
     can_auto_confirm: boolean;
 }
 
+interface LinkedDeliveryOrderRow {
+    id: number;
+    delivery_number: string;
+    delivery_date: string | null;
+    recipient_name: string | null;
+    vehicle_number: string | null;
+    status: string;
+    status_label: string;
+    items_count: number;
+    total_quantity: number;
+    creator_name: string;
+    posted_by: string | null;
+    posted_at: string | null;
+}
+
 interface SalesOrderDetail {
     id: number;
     so_number: string;
@@ -112,6 +141,7 @@ interface SalesOrderDetail {
     cancellation_reason: string | null;
     summary: SalesOrderSummary;
     items: SalesOrderItemRow[];
+    delivery_orders: LinkedDeliveryOrderRow[];
 }
 
 const props = defineProps<{
@@ -171,6 +201,26 @@ const canCancelConfirmed = computed(
 );
 
 const canCloseShort = computed(() => props.salesOrder.status === 'partially_delivered' && can('sales-orders.close') && hasWarehouseAccess.value);
+
+const canCreateDeliveryOrder = computed(
+    () =>
+        (props.salesOrder.status === 'confirmed' || props.salesOrder.status === 'partially_delivered') &&
+        can('delivery-orders.create') &&
+        hasWarehouseAccess.value,
+);
+
+const deliveryOrderBadgeClass = (status: string): string => {
+    switch (status) {
+        case 'draft':
+            return 'bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200';
+        case 'posted':
+            return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300';
+        case 'cancelled':
+            return 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300';
+        default:
+            return 'bg-muted text-muted-foreground';
+    }
+};
 
 const deliveryProgressPercent = computed(() => {
     if (props.salesOrder.summary.total_ordered_qty <= 0) {
@@ -435,6 +485,13 @@ const statusBadgeClass = (status: string): string => {
                         Approve Credit Override
                     </Button>
 
+                    <Button v-if="canCreateDeliveryOrder" as-child size="sm">
+                        <Link :href="route('sales.delivery-orders.create', { sales_order_id: salesOrder.id })">
+                            <Truck class="mr-1.5 h-4 w-4" />
+                            Create Delivery Order
+                        </Link>
+                    </Button>
+
                     <Button
                         v-if="canCancelConfirmed"
                         variant="destructive"
@@ -595,7 +652,7 @@ const statusBadgeClass = (status: string): string => {
                     </div>
                 </CardHeader>
                 <CardContent class="space-y-4 text-sm">
-                    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
                         <div>
                             <div class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Credit Limit</div>
                             <div class="mt-1 font-mono font-semibold tabular-nums">
@@ -606,6 +663,12 @@ const statusBadgeClass = (status: string): string => {
                             <div class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Unbilled Active SO</div>
                             <div class="mt-1 font-mono font-semibold tabular-nums">
                                 {{ formatCurrency(creditSummary.unbilled_active_so, currencyCode) }}
+                            </div>
+                        </div>
+                        <div>
+                            <div class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Unbilled Closed SO</div>
+                            <div class="mt-1 font-mono font-semibold tabular-nums">
+                                {{ formatCurrency(creditSummary.unbilled_closed_so, currencyCode) }}
                             </div>
                         </div>
                         <div>
@@ -920,6 +983,93 @@ const statusBadgeClass = (status: string): string => {
                                     <td />
                                 </tr>
                             </tfoot>
+                        </table>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader class="flex flex-row items-center justify-between gap-4 space-y-0">
+                    <div>
+                        <CardTitle class="text-base">Delivery Orders</CardTitle>
+                        <CardDescription>Warehouse dispatches recorded against this sales order.</CardDescription>
+                    </div>
+                    <Button v-if="canCreateDeliveryOrder" as-child variant="outline" size="sm">
+                        <Link :href="route('sales.delivery-orders.create', { sales_order_id: salesOrder.id })">
+                            <Truck class="mr-1.5 h-4 w-4" />
+                            Create Delivery Order
+                        </Link>
+                    </Button>
+                </CardHeader>
+                <CardContent class="p-0">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm">
+                            <thead class="border-b bg-muted/40 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                                <tr>
+                                    <th class="px-4 py-3">DO #</th>
+                                    <th class="px-4 py-3">Delivery Date</th>
+                                    <th class="px-4 py-3">Recipient / Vehicle</th>
+                                    <th class="px-4 py-3">Status</th>
+                                    <th class="px-4 py-3 text-right">Items</th>
+                                    <th class="px-4 py-3 text-right">Total Qty</th>
+                                    <th class="px-4 py-3">Created By</th>
+                                    <th class="px-4 py-3 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr v-if="salesOrder.delivery_orders.length === 0">
+                                    <td colspan="8" class="px-4 py-8 text-center text-muted-foreground">
+                                        No delivery orders recorded for this sales order yet.
+                                    </td>
+                                </tr>
+                                <tr v-for="doRow in salesOrder.delivery_orders" :key="doRow.id" class="hover:bg-muted/20">
+                                    <td class="whitespace-nowrap px-4 py-3">
+                                        <Link
+                                            v-if="can('delivery-orders.view')"
+                                            :href="route('sales.delivery-orders.show', { deliveryOrder: doRow.id })"
+                                            class="inline-flex rounded-md border border-input bg-background px-2 py-0.5 font-mono text-xs font-medium text-primary transition-colors hover:bg-accent"
+                                        >
+                                            {{ doRow.delivery_number }}
+                                        </Link>
+                                        <span v-else class="inline-flex rounded-md border bg-muted px-2 py-0.5 font-mono text-xs font-medium">
+                                            {{ doRow.delivery_number }}
+                                        </span>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 font-mono text-xs">{{ doRow.delivery_date || '—' }}</td>
+                                    <td class="px-4 py-3 text-xs">
+                                        <div>{{ doRow.recipient_name || '—' }}</div>
+                                        <div v-if="doRow.vehicle_number" class="font-mono text-[11px] text-muted-foreground">
+                                            {{ doRow.vehicle_number }}
+                                        </div>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3">
+                                        <span
+                                            :class="[
+                                                'inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium',
+                                                deliveryOrderBadgeClass(doRow.status),
+                                            ]"
+                                        >
+                                            {{ doRow.status_label }}
+                                        </span>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right font-mono tabular-nums">{{ doRow.items_count }}</td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right font-mono font-medium tabular-nums">
+                                        {{ doRow.total_quantity }}
+                                    </td>
+                                    <td class="px-4 py-3 text-xs">{{ doRow.creator_name }}</td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right">
+                                        <Link
+                                            v-if="can('delivery-orders.view')"
+                                            :href="route('sales.delivery-orders.show', { deliveryOrder: doRow.id })"
+                                            class="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
+                                        >
+                                            <Eye class="h-3.5 w-3.5" />
+                                            View
+                                        </Link>
+                                        <span v-else class="text-xs text-muted-foreground">—</span>
+                                    </td>
+                                </tr>
+                            </tbody>
                         </table>
                     </div>
                 </CardContent>

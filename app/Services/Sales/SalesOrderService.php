@@ -2,8 +2,10 @@
 
 namespace App\Services\Sales;
 
+use App\Enums\DeliveryOrderStatus;
 use App\Enums\SalesOrderStatus;
 use App\Models\Customer;
+use App\Models\DeliveryOrder;
 use App\Models\Product;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderItem;
@@ -43,8 +45,25 @@ class SalesOrderService
             $calculatedLines[] = ['line_total' => $lineTotal];
         }
 
+        $taxAmount = self::calculateTaxAmount($subtotal, $taxRate);
+        $grandTotal = bcadd($subtotal, $taxAmount, 2);
+
+        return [
+            'subtotal' => $subtotal,
+            'tax_amount' => $taxAmount,
+            'grand_total' => $grandTotal,
+            'lines' => $calculatedLines,
+        ];
+    }
+
+    /**
+     * Calculate tax amount (PPN) from a DPP subtotal and percentage tax rate using bcmath half-up rounding.
+     */
+    public static function calculateTaxAmount(string $subtotal, string $taxRate): string
+    {
+        $normalizedSubtotal = self::roundHalfUp(trim($subtotal), 2);
         $normalizedTaxRate = self::roundHalfUp(trim($taxRate), 2);
-        $subtotalCents = bcmul($subtotal, '100', 0);
+        $subtotalCents = bcmul($normalizedSubtotal, '100', 0);
         $taxRateBasisPoints = bcmul($normalizedTaxRate, '100', 0);
         $numerator = bcmul($subtotalCents, $taxRateBasisPoints, 0);
         $quotient = bcdiv($numerator, '10000', 0);
@@ -54,15 +73,7 @@ class SalesOrderService
             $quotient = bcadd($quotient, '1', 0);
         }
 
-        $taxAmount = bcdiv($quotient, '100', 2);
-        $grandTotal = bcadd($subtotal, $taxAmount, 2);
-
-        return [
-            'subtotal' => $subtotal,
-            'tax_amount' => $taxAmount,
-            'grand_total' => $grandTotal,
-            'lines' => $calculatedLines,
-        ];
+        return bcdiv($quotient, '100', 2);
     }
 
     /**
@@ -489,6 +500,17 @@ class SalesOrderService
                 ]);
             }
 
+            $hasDraftDo = DeliveryOrder::query()
+                ->where('sales_order_id', $locked->id)
+                ->where('status', DeliveryOrderStatus::Draft->value)
+                ->exists();
+
+            if ($hasDraftDo) {
+                throw ValidationException::withMessages([
+                    'status' => ['Cannot cancel a sales order that still has draft delivery orders. Cancel the draft delivery order(s) first.'],
+                ]);
+            }
+
             if ((int) $items->sum('delivered_qty') > 0) {
                 throw ValidationException::withMessages([
                     'status' => ['Cannot cancel a sales order that already has delivered quantities.'],
@@ -538,6 +560,17 @@ class SalesOrderService
             if ($normalizedReason === '') {
                 throw ValidationException::withMessages([
                     'close_reason' => ['The close reason field is required.'],
+                ]);
+            }
+
+            $hasDraftDo = DeliveryOrder::query()
+                ->where('sales_order_id', $locked->id)
+                ->where('status', DeliveryOrderStatus::Draft->value)
+                ->exists();
+
+            if ($hasDraftDo) {
+                throw ValidationException::withMessages([
+                    'status' => ['Cannot close short a sales order that still has draft delivery orders. Cancel or post the draft delivery order(s) first.'],
                 ]);
             }
 

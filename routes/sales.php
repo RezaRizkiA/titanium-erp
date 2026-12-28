@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\SystemPermission;
+use App\Http\Controllers\Sales\DeliveryOrderController;
 use App\Http\Controllers\Sales\SalesOrderController;
 use Illuminate\Support\Facades\Route;
 
@@ -51,3 +52,39 @@ Route::post('/sales-orders/{salesOrder}/cancel', [SalesOrderController::class, '
 Route::post('/sales-orders/{salesOrder}/close', [SalesOrderController::class, 'close'])
     ->middleware('permission:'.SystemPermission::SalesOrdersClose->value)
     ->name('sales-orders.close');
+
+Route::get('/delivery-orders', [DeliveryOrderController::class, 'index'])
+    ->middleware('permission:'.SystemPermission::DeliveryOrdersView->value)
+    ->name('delivery-orders.index');
+
+Route::get('/delivery-orders/create', [DeliveryOrderController::class, 'create'])
+    ->middleware('permission:'.SystemPermission::DeliveryOrdersCreate->value)
+    ->name('delivery-orders.create');
+
+Route::post('/delivery-orders', [DeliveryOrderController::class, 'store'])
+    ->middleware('permission:'.SystemPermission::DeliveryOrdersCreate->value)
+    ->name('delivery-orders.store');
+
+Route::get('/delivery-orders/{deliveryOrder}', [DeliveryOrderController::class, 'show'])
+    ->middleware('permission:'.SystemPermission::DeliveryOrdersView->value)
+    ->name('delivery-orders.show');
+
+Route::get('/delivery-orders/{deliveryOrder}/edit', [DeliveryOrderController::class, 'edit'])
+    ->middleware('permission:'.SystemPermission::DeliveryOrdersCreate->value)
+    ->name('delivery-orders.edit');
+
+Route::put('/delivery-orders/{deliveryOrder}', [DeliveryOrderController::class, 'update'])
+    ->middleware('permission:'.SystemPermission::DeliveryOrdersCreate->value)
+    ->name('delivery-orders.update');
+
+Route::post('/delivery-orders/{deliveryOrder}/cancel', [DeliveryOrderController::class, 'cancel'])
+    ->middleware('permission:'.SystemPermission::DeliveryOrdersCreate->value)
+    ->name('delivery-orders.cancel');
+
+Route::post('/delivery-orders/{deliveryOrder}/post', [DeliveryOrderController::class, 'post'])
+    ->middleware('permission:'.SystemPermission::DeliveryOrdersPost->value)
+    ->name('delivery-orders.post');
+
+Route::post('/delivery-orders/{deliveryOrder}/cancel-posted', [DeliveryOrderController::class, 'cancelPosted'])
+    ->middleware('permission:'.SystemPermission::DeliveryOrdersCancelPosted->value)
+    ->name('delivery-orders.cancel-posted');

@@ -11,6 +11,7 @@ use App\Http\Requests\Sales\RejectCreditSalesOrderRequest;
 use App\Http\Requests\Sales\StoreSalesOrderRequest;
 use App\Http\Requests\Sales\UpdateSalesOrderRequest;
 use App\Models\Customer;
+use App\Models\DeliveryOrder;
 use App\Models\InventoryStock;
 use App\Models\Product;
 use App\Models\SalesOrder;
@@ -190,6 +191,11 @@ class SalesOrderController extends Controller
             'rejecter:id,name',
             'closer:id,name',
             'canceller:id,name',
+            'deliveryOrders' => static fn ($query) => $query
+                ->with(['creator:id,name', 'poster:id,name'])
+                ->withCount('items')
+                ->withSum('items as total_quantity', 'quantity')
+                ->orderByDesc('id'),
         ]);
 
         $productIds = $salesOrder->items->pluck('product_id')->unique()->values()->all();
@@ -308,6 +314,20 @@ class SalesOrderController extends Controller
                     'total_remaining_qty' => $totalOrderedQty - $totalDeliveredQty,
                 ],
                 'items' => $items,
+                'delivery_orders' => $salesOrder->deliveryOrders->map(static fn (DeliveryOrder $do): array => [
+                    'id' => $do->id,
+                    'delivery_number' => $do->delivery_number,
+                    'delivery_date' => $do->delivery_date?->toDateString(),
+                    'recipient_name' => $do->recipient_name,
+                    'vehicle_number' => $do->vehicle_number,
+                    'status' => $do->status->value,
+                    'status_label' => $do->status->label(),
+                    'items_count' => (int) $do->items_count,
+                    'total_quantity' => (int) ($do->total_quantity ?? 0),
+                    'creator_name' => $do->creator?->name ?? 'System',
+                    'posted_by' => $do->poster?->name,
+                    'posted_at' => $do->posted_at?->toIso8601String(),
+                ])->values()->all(),
             ],
             'creditSummary' => $creditSummary,
         ]);
