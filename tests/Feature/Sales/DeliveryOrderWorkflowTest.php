@@ -9,7 +9,6 @@ use App\Enums\SystemRole;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\DeliveryOrder;
-use App\Models\DeliveryOrderItem;
 use App\Models\InventoryStock;
 use App\Models\Product;
 use App\Models\SalesOrder;
@@ -369,18 +368,15 @@ class DeliveryOrderWorkflowTest extends TestCase
         // PostgreSQL CHECK constraints reject quantity <= 0 and unit_cost < 0, allow unit_cost = 0.00
         $qtyConstraintFailed = false;
         try {
-            DB::transaction(function () use ($do1, $soItem, $ctx): void {
-                DeliveryOrderItem::query()->create([
-                    'delivery_order_id' => $do1->id,
-                    'sales_order_item_id' => $soItem->id,
-                    'product_id' => $ctx['productA']->id,
-                    'quantity' => 0,
-                ]);
+            DB::transaction(function () use ($do1Item): void {
+                $do1Item->update(['quantity' => 0]);
             });
-        } catch (QueryException) {
-            $qtyConstraintFailed = true;
+        } catch (QueryException $e) {
+            $qtyConstraintFailed = $e->getCode() === '23514'
+                && str_contains($e->getMessage(), 'delivery_order_items_quantity_check');
         }
-        $this->assertTrue($qtyConstraintFailed, 'Expected CHECK constraint to reject quantity <= 0.');
+        $this->assertTrue($qtyConstraintFailed, 'Expected delivery_order_items_quantity_check (SQLSTATE 23514) to reject quantity <= 0.');
+        $do1Item->refresh();
 
         $costConstraintFailed = false;
         try {
