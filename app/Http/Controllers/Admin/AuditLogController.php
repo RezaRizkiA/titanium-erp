@@ -30,6 +30,10 @@ class AuditLogController extends Controller
         'GoodsReceipt',
         'SupplierInvoice',
         'SupplierInvoicePayment',
+        'SalesOrder',
+        'DeliveryOrder',
+        'SalesInvoice',
+        'CustomerPayment',
     ];
 
     public function index(Request $request): Response

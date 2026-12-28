@@ -72,6 +72,27 @@ enum SystemPermission: string
     case SupplierPaymentsCreate = 'supplier-payments.create';
     case SupplierPaymentsVoid = 'supplier-payments.void';
 
+    case SalesOrdersView = 'sales-orders.view';
+    case SalesOrdersCreate = 'sales-orders.create';
+    case SalesOrdersApproveCredit = 'sales-orders.approve-credit';
+    case SalesOrdersCancel = 'sales-orders.cancel';
+    case SalesOrdersClose = 'sales-orders.close';
+
+    case DeliveryOrdersView = 'delivery-orders.view';
+    case DeliveryOrdersCreate = 'delivery-orders.create';
+    case DeliveryOrdersPost = 'delivery-orders.post';
+    case DeliveryOrdersCancelPosted = 'delivery-orders.cancel-posted';
+
+    case SalesInvoicesView = 'sales-invoices.view';
+    case SalesInvoicesViewMargin = 'sales-invoices.view-margin';
+    case SalesInvoicesCreate = 'sales-invoices.create';
+    case SalesInvoicesPost = 'sales-invoices.post';
+    case SalesInvoicesVoid = 'sales-invoices.void';
+
+    case CustomerPaymentsView = 'customer-payments.view';
+    case CustomerPaymentsCreate = 'customer-payments.create';
+    case CustomerPaymentsVoid = 'customer-payments.void';
+
     /** @return list<string> */
     public static function values(): array
     {
@@ -170,6 +191,31 @@ enum SystemPermission: string
                 ['name' => self::SupplierPaymentsView->value, 'label' => 'View Supplier Payments'],
                 ['name' => self::SupplierPaymentsCreate->value, 'label' => 'Record Supplier Payments'],
                 ['name' => self::SupplierPaymentsVoid->value, 'label' => 'Void Supplier Payments'],
+            ],
+            'Sales Orders' => [
+                ['name' => self::SalesOrdersView->value, 'label' => 'View Sales Orders'],
+                ['name' => self::SalesOrdersCreate->value, 'label' => 'Create, Edit, Submit & Cancel Draft Sales Orders'],
+                ['name' => self::SalesOrdersApproveCredit->value, 'label' => 'Approve & Reject Credit-Hold Sales Orders'],
+                ['name' => self::SalesOrdersCancel->value, 'label' => 'Cancel Confirmed Sales Orders'],
+                ['name' => self::SalesOrdersClose->value, 'label' => 'Close Short Partially Delivered Sales Orders'],
+            ],
+            'Delivery Orders' => [
+                ['name' => self::DeliveryOrdersView->value, 'label' => 'View Delivery Orders'],
+                ['name' => self::DeliveryOrdersCreate->value, 'label' => 'Create, Edit & Cancel Draft Delivery Orders'],
+                ['name' => self::DeliveryOrdersPost->value, 'label' => 'Post Delivery Orders to Inventory Ledger'],
+                ['name' => self::DeliveryOrdersCancelPosted->value, 'label' => 'Cancel Posted Delivery Orders'],
+            ],
+            'Sales Invoices' => [
+                ['name' => self::SalesInvoicesView->value, 'label' => 'View Sales Invoices & AR KPIs'],
+                ['name' => self::SalesInvoicesViewMargin->value, 'label' => 'View Gross Margin & COGS on Sales Invoices'],
+                ['name' => self::SalesInvoicesCreate->value, 'label' => 'Create, Edit & Cancel Draft Sales Invoices'],
+                ['name' => self::SalesInvoicesPost->value, 'label' => 'Post Sales Invoices'],
+                ['name' => self::SalesInvoicesVoid->value, 'label' => 'Void Unpaid Sales Invoices'],
+            ],
+            'Customer Payments' => [
+                ['name' => self::CustomerPaymentsView->value, 'label' => 'View Customer Payments'],
+                ['name' => self::CustomerPaymentsCreate->value, 'label' => 'Record Customer Payments'],
+                ['name' => self::CustomerPaymentsVoid->value, 'label' => 'Void Customer Payments'],
             ],
         ];
     }

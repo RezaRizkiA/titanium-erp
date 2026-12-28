@@ -55,7 +55,7 @@ class RbacFoundationTest extends TestCase
     {
         $this->seed(RoleAndPermissionSeeder::class);
 
-        $this->assertCount(53, SystemPermission::cases());
+        $this->assertCount(70, SystemPermission::cases());
 
         $grouped = SystemPermission::grouped();
         $this->assertSame(
@@ -78,6 +78,10 @@ class RbacFoundationTest extends TestCase
                 'Goods Receipts',
                 'Supplier Invoices',
                 'Supplier Payments',
+                'Sales Orders',
+                'Delivery Orders',
+                'Sales Invoices',
+                'Customer Payments',
             ],
             array_keys($grouped),
         );
@@ -186,7 +190,7 @@ class RbacFoundationTest extends TestCase
     {
         $this->seed(RoleAndPermissionSeeder::class);
 
-        $this->assertCount(53, SystemPermission::cases());
+        $this->assertCount(70, SystemPermission::cases());
         $this->assertArrayHasKey('Inventory Stocks', SystemPermission::grouped());
         $this->assertArrayHasKey('Stock Movements', SystemPermission::grouped());
         $this->assertArrayHasKey('Stock Transfers', SystemPermission::grouped());
@@ -275,8 +279,8 @@ class RbacFoundationTest extends TestCase
     {
         $this->seed(RoleAndPermissionSeeder::class);
 
-        $this->assertCount(53, SystemPermission::cases());
-        $this->assertCount(18, SystemPermission::grouped());
+        $this->assertCount(70, SystemPermission::cases());
+        $this->assertCount(22, SystemPermission::grouped());
         foreach (['Purchase Orders', 'Goods Receipts', 'Supplier Invoices', 'Supplier Payments'] as $group) {
             $this->assertArrayHasKey($group, SystemPermission::grouped());
         }
@@ -324,5 +328,76 @@ class RbacFoundationTest extends TestCase
         $this->assertFalse($sales->can('goods-receipts.view'));
         $this->assertFalse($sales->can('supplier-invoices.view'));
         $this->assertFalse($sales->can('supplier-payments.view'));
+    }
+
+    public function test_module_5_permissions_and_default_role_matrix_match_spec(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $this->assertCount(70, SystemPermission::cases());
+        $this->assertCount(22, SystemPermission::grouped());
+        foreach (['Sales Orders', 'Delivery Orders', 'Sales Invoices', 'Customer Payments'] as $group) {
+            $this->assertArrayHasKey($group, SystemPermission::grouped());
+        }
+
+        $manager = User::factory()->create()->assignRole(SystemRole::OperationalManager->value);
+        $this->assertTrue($manager->can('sales-orders.view'));
+        $this->assertTrue($manager->can('sales-orders.create'));
+        $this->assertTrue($manager->can('sales-orders.approve-credit'));
+        $this->assertTrue($manager->can('sales-orders.cancel'));
+        $this->assertTrue($manager->can('sales-orders.close'));
+        $this->assertTrue($manager->can('delivery-orders.view'));
+        $this->assertTrue($manager->can('delivery-orders.create'));
+        $this->assertTrue($manager->can('delivery-orders.post'));
+        $this->assertTrue($manager->can('delivery-orders.cancel-posted'));
+        $this->assertTrue($manager->can('sales-invoices.view'));
+        $this->assertTrue($manager->can('sales-invoices.view-margin'));
+        $this->assertFalse($manager->can('sales-invoices.create'));
+        $this->assertTrue($manager->can('customer-payments.view'));
+        $this->assertTrue($manager->can('customer-payments.void'));
+        $this->assertFalse($manager->can('customer-payments.create'));
+
+        $sales = User::factory()->create()->assignRole(SystemRole::Sales->value);
+        $this->assertTrue($sales->can('sales-orders.view'));
+        $this->assertTrue($sales->can('sales-orders.create'));
+        $this->assertTrue($sales->can('sales-orders.cancel'));
+        $this->assertTrue($sales->can('sales-orders.close'));
+        $this->assertFalse($sales->can('sales-orders.approve-credit'));
+        $this->assertTrue($sales->can('delivery-orders.view'));
+        $this->assertFalse($sales->can('delivery-orders.post'));
+        $this->assertTrue($sales->can('sales-invoices.view'));
+        $this->assertFalse($sales->can('sales-invoices.view-margin'));
+        $this->assertTrue($sales->can('customer-payments.view'));
+        $this->assertFalse($sales->can('customer-payments.create'));
+
+        $warehouse = User::factory()->create()->assignRole(SystemRole::Warehouse->value);
+        $this->assertTrue($warehouse->can('sales-orders.view'));
+        $this->assertFalse($warehouse->can('sales-orders.create'));
+        $this->assertTrue($warehouse->can('delivery-orders.view'));
+        $this->assertTrue($warehouse->can('delivery-orders.create'));
+        $this->assertTrue($warehouse->can('delivery-orders.post'));
+        $this->assertFalse($warehouse->can('delivery-orders.cancel-posted'));
+        $this->assertFalse($warehouse->can('sales-invoices.view'));
+        $this->assertFalse($warehouse->can('sales-invoices.view-margin'));
+        $this->assertFalse($warehouse->can('customer-payments.view'));
+
+        $finance = User::factory()->create()->assignRole(SystemRole::Finance->value);
+        $this->assertTrue($finance->can('sales-orders.view'));
+        $this->assertTrue($finance->can('sales-orders.approve-credit'));
+        $this->assertTrue($finance->can('delivery-orders.view'));
+        $this->assertTrue($finance->can('sales-invoices.view'));
+        $this->assertTrue($finance->can('sales-invoices.view-margin'));
+        $this->assertTrue($finance->can('sales-invoices.create'));
+        $this->assertTrue($finance->can('sales-invoices.post'));
+        $this->assertTrue($finance->can('sales-invoices.void'));
+        $this->assertTrue($finance->can('customer-payments.view'));
+        $this->assertTrue($finance->can('customer-payments.create'));
+        $this->assertTrue($finance->can('customer-payments.void'));
+
+        $purchasing = User::factory()->create()->assignRole(SystemRole::Purchasing->value);
+        $this->assertFalse($purchasing->can('sales-orders.view'));
+        $this->assertFalse($purchasing->can('delivery-orders.view'));
+        $this->assertFalse($purchasing->can('sales-invoices.view'));
+        $this->assertFalse($purchasing->can('customer-payments.view'));
     }
 }
