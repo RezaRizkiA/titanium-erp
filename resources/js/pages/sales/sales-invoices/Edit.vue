@@ -261,14 +261,7 @@ const submit = (): void => {
                                 Due Date
                                 <span v-if="isCod" class="ml-1 text-xs font-normal text-amber-600 dark:text-amber-400">(Locked for COD)</span>
                             </Label>
-                            <Input
-                                id="si-edit-due-date"
-                                v-model="form.due_date"
-                                type="date"
-                                :min="form.invoice_date"
-                                :disabled="isCod"
-                                required
-                            />
+                            <Input id="si-edit-due-date" v-model="form.due_date" type="date" :min="form.invoice_date" :disabled="isCod" required />
                             <InputError :message="fieldErrors.due_date" />
                         </div>
 
@@ -387,7 +380,7 @@ const submit = (): void => {
                                         <td class="px-4 py-2 text-right font-mono font-medium tabular-nums">
                                             {{ formatCurrency(centsToDecimal(subtotalCents), currencyCode) }}
                                         </td>
-                                        <td v-if="canViewMargin" class="px-4 py-2 text-right font-mono text-muted-foreground tabular-nums">
+                                        <td v-if="canViewMargin" class="px-4 py-2 text-right font-mono tabular-nums text-muted-foreground">
                                             {{ formatCurrency(centsToDecimal(totalCogsCents), currencyCode) }}
                                         </td>
                                     </tr>

@@ -16,6 +16,7 @@ use App\Support\AuditLogger;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use LogicException;
 
 class DeliveryOrderService
 {
@@ -355,13 +356,17 @@ class DeliveryOrderService
                     ]);
                 }
 
+                if ($doItem->unit_cost === null) {
+                    throw new LogicException("Posted delivery order item #{$doItem->id} is missing its unit_cost snapshot.");
+                }
+
                 $ledgerEntries[] = new StockLedgerEntryData(
                     warehouseId: (int) $lockedDo->warehouse_id,
                     productId: (int) $doItem->product_id,
                     movementType: StockMovementType::DeliveryOrderCancelIn,
                     quantityDelta: (int) $doItem->quantity,
                     // '0.00' is permitted for delivery_order_cancel_in (weighted average reversal of zero-cost stock).
-                    unitCost: bcadd((string) ($doItem->unit_cost ?? '0'), '0', 2),
+                    unitCost: bcadd((string) $doItem->unit_cost, '0', 2),
                     referenceType: 'delivery_order',
                     referenceId: (int) $lockedDo->id,
                     referenceNumber: $lockedDo->delivery_number,

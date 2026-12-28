@@ -166,14 +166,10 @@ const bars = computed(() => {
         const centerX = columnCenterX(index);
 
         const salesBar =
-            point.sales !== null
-                ? barRect(point.sales, showBothBars ? centerX - barWidth - gap / 2 : centerX - barWidth / 2, barWidth)
-                : null;
+            point.sales !== null ? barRect(point.sales, showBothBars ? centerX - barWidth - gap / 2 : centerX - barWidth / 2, barWidth) : null;
 
         const purchasesBar =
-            point.purchases !== null
-                ? barRect(point.purchases, showBothBars ? centerX + gap / 2 : centerX - barWidth / 2, barWidth)
-                : null;
+            point.purchases !== null ? barRect(point.purchases, showBothBars ? centerX + gap / 2 : centerX - barWidth / 2, barWidth) : null;
 
         return {
             index,
@@ -237,7 +233,7 @@ const formatCompactAxis = (value: number): string => {
     return `${sign}${abs.toFixed(abs < 1 && abs > 0 ? 2 : 0)}`;
 };
 
-const activePoint = computed(() => (activeIndex.value !== null ? parsedPoints.value[activeIndex.value] ?? null : null));
+const activePoint = computed(() => (activeIndex.value !== null ? (parsedPoints.value[activeIndex.value] ?? null) : null));
 
 const tooltipPositionClass = computed(() => {
     if (activeIndex.value === null) {
@@ -293,11 +289,7 @@ const clearActive = (): void => {
                         :x2="SVG_WIDTH - PAD_RIGHT"
                         :y1="yScale(tick)"
                         :y2="yScale(tick)"
-                        :class="
-                            tick === 0
-                                ? 'stroke-slate-400 dark:stroke-slate-500'
-                                : 'stroke-slate-200 dark:stroke-slate-800'
-                        "
+                        :class="tick === 0 ? 'stroke-slate-400 dark:stroke-slate-500' : 'stroke-slate-200 dark:stroke-slate-800'"
                         :stroke-width="tick === 0 ? 1.5 : 1"
                         :stroke-dasharray="tick === 0 ? undefined : '4 4'"
                     />
@@ -331,11 +323,7 @@ const clearActive = (): void => {
                     :width="columnWidth"
                     :height="PLOT_HEIGHT"
                     class="transition-opacity duration-150"
-                    :class="
-                        activeIndex === item.index
-                            ? 'fill-slate-100 opacity-80 dark:fill-slate-800/60'
-                            : 'fill-transparent opacity-0'
-                    "
+                    :class="activeIndex === item.index ? 'fill-slate-100 opacity-80 dark:fill-slate-800/60' : 'fill-transparent opacity-0'"
                 />
 
                 <!-- Sales & Purchases Bars -->
@@ -380,11 +368,7 @@ const clearActive = (): void => {
                             :r="activeIndex === node.index ? 5.5 : 4"
                             stroke-width="2"
                             class="stroke-background transition-all"
-                            :class="
-                                node.isNegative
-                                    ? 'fill-rose-500 dark:fill-rose-400'
-                                    : 'fill-emerald-600 dark:fill-emerald-400'
-                            "
+                            :class="node.isNegative ? 'fill-rose-500 dark:fill-rose-400' : 'fill-emerald-600 dark:fill-emerald-400'"
                         />
                     </g>
                 </g>
@@ -397,39 +381,34 @@ const clearActive = (): void => {
                     :y="SVG_HEIGHT - 16"
                     text-anchor="middle"
                     class="text-[11px] transition-colors"
-                    :class="
-                        activeIndex === item.index
-                            ? 'fill-foreground font-semibold'
-                            : 'fill-slate-500 dark:fill-slate-400'
-                    "
+                    :class="activeIndex === item.index ? 'fill-foreground font-semibold' : 'fill-slate-500 dark:fill-slate-400'"
                 >
                     {{ item.label }}
                 </text>
 
                 <!-- Interactive hover/focus targets -->
-                <rect
-                    v-for="item in bars"
-                    :key="`hit-${item.monthKey}`"
-                    :x="PAD_LEFT + columnWidth * item.index"
-                    :y="PAD_TOP"
-                    :width="columnWidth"
-                    :height="PLOT_HEIGHT + PAD_BOTTOM - 10"
-                    fill="transparent"
-                    tabindex="0"
-                    role="button"
-                    :aria-label="`${item.label} trend details`"
-                    class="cursor-pointer focus:outline-none focus-visible:stroke-primary focus-visible:stroke-1"
-                    @mouseenter="activeIndex = item.index"
-                    @focus="activeIndex = item.index"
-                    @blur="clearActive"
-                />
+                <g v-if="!isEmpty">
+                    <rect
+                        v-for="item in bars"
+                        :key="`hit-${item.monthKey}`"
+                        :x="PAD_LEFT + columnWidth * item.index"
+                        :y="PAD_TOP"
+                        :width="columnWidth"
+                        :height="PLOT_HEIGHT + PAD_BOTTOM - 10"
+                        fill="transparent"
+                        tabindex="0"
+                        role="button"
+                        :aria-label="`${item.label} trend details`"
+                        class="cursor-pointer focus:outline-none focus-visible:stroke-primary focus-visible:stroke-1"
+                        @mouseenter="activeIndex = item.index"
+                        @focus="activeIndex = item.index"
+                        @blur="clearActive"
+                    />
+                </g>
             </svg>
 
             <!-- Zero-activity empty overlay -->
-            <div
-                v-if="isEmpty"
-                class="pointer-events-none absolute inset-0 flex items-center justify-center pb-8"
-            >
+            <div v-if="isEmpty" class="pointer-events-none absolute inset-0 flex items-center justify-center pb-8">
                 <div class="rounded-lg border border-dashed border-border bg-background/95 px-4 py-2 text-sm text-muted-foreground shadow-sm">
                     No posted invoice activity in the last 6 months
                 </div>
@@ -467,7 +446,9 @@ const clearActive = (): void => {
                         </span>
                         <span
                             class="font-semibold tabular-nums"
-                            :class="Number(activePoint.gross_profit) < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'"
+                            :class="
+                                Number(activePoint.gross_profit) < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'
+                            "
                         >
                             {{ formatCurrency(activePoint.gross_profit, currencyCode) }}
                         </span>

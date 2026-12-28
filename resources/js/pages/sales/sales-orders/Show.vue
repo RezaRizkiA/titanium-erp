@@ -1196,7 +1196,12 @@ const statusBadgeClass = (status: string): string => {
                                     </td>
                                     <td class="whitespace-nowrap px-4 py-3">
                                         <div class="flex flex-wrap items-center gap-1.5">
-                                            <span :class="['inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium', invoiceBadgeClass(invRow.status)]">
+                                            <span
+                                                :class="[
+                                                    'inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium',
+                                                    invoiceBadgeClass(invRow.status),
+                                                ]"
+                                            >
                                                 {{ invRow.status_label }}
                                             </span>
                                             <span

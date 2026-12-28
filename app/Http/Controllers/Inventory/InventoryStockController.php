@@ -65,7 +65,7 @@ class InventoryStockController extends Controller
             'out_of_stock' => $stockQuery->whereRaw('COALESCE(inventory_stocks.qty_on_hand, 0) = 0'),
             'low_stock' => $stockQuery->whereRaw('COALESCE(inventory_stocks.qty_on_hand, 0) > 0 AND products.min_stock > 0 AND COALESCE(inventory_stocks.qty_on_hand, 0) <= products.min_stock'),
             'in_stock' => $stockQuery->whereRaw('COALESCE(inventory_stocks.qty_on_hand, 0) > 0 AND (products.min_stock = 0 OR COALESCE(inventory_stocks.qty_on_hand, 0) > products.min_stock)'),
-            'attention' => $stockQuery->whereRaw('COALESCE(inventory_stocks.qty_on_hand, 0) = 0 OR (products.min_stock > 0 AND COALESCE(inventory_stocks.qty_on_hand, 0) <= products.min_stock)'),
+            'attention' => $stockQuery->whereRaw('(COALESCE(inventory_stocks.qty_on_hand, 0) = 0 OR (products.min_stock > 0 AND COALESCE(inventory_stocks.qty_on_hand, 0) <= products.min_stock))'),
             default => null,
         };
 

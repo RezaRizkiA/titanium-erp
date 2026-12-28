@@ -532,4 +532,92 @@ class StockBalanceViewerTest extends TestCase
             $staffAttention,
         ));
     }
+
+    public function test_attention_filter_respects_warehouse_scope_search_and_category_filters(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $manager = User::factory()->create(['is_active' => true]);
+        $manager->assignRole(SystemRole::OperationalManager->value);
+
+        $catElectrical = Category::factory()->create(['code' => 'CAT-ELC', 'name' => 'Electrical']);
+        $catPlumbing = Category::factory()->create(['code' => 'CAT-PLB', 'name' => 'Plumbing']);
+        $uom = Uom::factory()->create(['code' => 'PCS', 'name' => 'Pieces']);
+
+        $whA = Warehouse::factory()->create(['code' => 'WH-A', 'name' => 'Warehouse Alpha']);
+        $whB = Warehouse::factory()->create(['code' => 'WH-B', 'name' => 'Warehouse Beta']);
+
+        $skuAlphaLow = Product::factory()->create([
+            'sku' => 'SKU-ALPHA-LOW',
+            'name' => 'Alpha Cable',
+            'category_id' => $catElectrical->id,
+            'uom_id' => $uom->id,
+            'min_stock' => 10,
+        ]);
+        $skuBetaLow = Product::factory()->create([
+            'sku' => 'SKU-BETA-LOW',
+            'name' => 'Beta Pipe',
+            'category_id' => $catPlumbing->id,
+            'uom_id' => $uom->id,
+            'min_stock' => 10,
+        ]);
+        $skuAlphaOk = Product::factory()->create([
+            'sku' => 'SKU-ALPHA-OK',
+            'name' => 'Alpha Healthy',
+            'category_id' => $catElectrical->id,
+            'uom_id' => $uom->id,
+            'min_stock' => 5,
+        ]);
+
+        $ledger = app(StockLedgerService::class);
+        $ledger->recordMany([
+            new StockLedgerEntryData($whA->id, $skuAlphaLow->id, StockMovementType::OpeningStock, 4, '10000.00', 'stock_opname', 1, 'OPN-1', $manager->id),
+            new StockLedgerEntryData($whB->id, $skuAlphaLow->id, StockMovementType::OpeningStock, 4, '10000.00', 'stock_opname', 2, 'OPN-2', $manager->id),
+            new StockLedgerEntryData($whA->id, $skuBetaLow->id, StockMovementType::OpeningStock, 3, '12000.00', 'stock_opname', 3, 'OPN-3', $manager->id),
+            new StockLedgerEntryData($whB->id, $skuBetaLow->id, StockMovementType::OpeningStock, 3, '12000.00', 'stock_opname', 4, 'OPN-4', $manager->id),
+            new StockLedgerEntryData($whA->id, $skuAlphaOk->id, StockMovementType::OpeningStock, 20, '15000.00', 'stock_opname', 5, 'OPN-5', $manager->id),
+            new StockLedgerEntryData($whB->id, $skuAlphaOk->id, StockMovementType::OpeningStock, 20, '15000.00', 'stock_opname', 6, 'OPN-6', $manager->id),
+        ]);
+
+        $whStaff = User::factory()->create([
+            'is_active' => true,
+            'has_all_warehouse_access' => false,
+        ]);
+        $whStaff->assignRole(SystemRole::Warehouse->value);
+        $whStaff->warehouses()->sync([$whA->id]);
+
+        // Only authorized WH-A attention rows may appear (never WH-B low-stock rows).
+        $this->actingAs($whStaff)
+            ->get('/inventory/stocks?stock_status=attention')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('stocks.data', 2)
+                ->where('stocks.data.0.warehouse_id', $whA->id)
+                ->where('stocks.data.0.sku', 'SKU-ALPHA-LOW')
+                ->where('stocks.data.0.stock_status', 'low_stock')
+                ->where('stocks.data.1.warehouse_id', $whA->id)
+                ->where('stocks.data.1.sku', 'SKU-BETA-LOW')
+                ->where('stocks.data.1.stock_status', 'low_stock')
+            );
+
+        // Combining stock_status=attention with category_id must not leak other categories or WH-B.
+        $this->actingAs($whStaff)
+            ->get("/inventory/stocks?stock_status=attention&category_id={$catElectrical->id}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('stocks.data', 1)
+                ->where('stocks.data.0.warehouse_id', $whA->id)
+                ->where('stocks.data.0.sku', 'SKU-ALPHA-LOW')
+            );
+
+        // Combining stock_status=attention with search must not leak non-matching SKUs or WH-B.
+        $this->actingAs($whStaff)
+            ->get('/inventory/stocks?stock_status=attention&search=Cable')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('stocks.data', 1)
+                ->where('stocks.data.0.warehouse_id', $whA->id)
+                ->where('stocks.data.0.sku', 'SKU-ALPHA-LOW')
+            );
+    }
 }

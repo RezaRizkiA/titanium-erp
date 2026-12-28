@@ -5,19 +5,7 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { formatCurrency } from '@/lib/formatters';
 import { type BreadcrumbItem, type SharedData } from '@/types';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
-import {
-    AlertTriangle,
-    ArrowRight,
-    Boxes,
-    Clock,
-    Compass,
-    Percent,
-    ReceiptText,
-    ShoppingBag,
-    TrendingUp,
-    Users,
-    Wallet,
-} from 'lucide-vue-next';
+import { AlertTriangle, ArrowRight, Boxes, Clock, Compass, Percent, ReceiptText, ShoppingBag, TrendingUp, Users, Wallet } from 'lucide-vue-next';
 import { computed } from 'vue';
 
 interface PeriodRange {
@@ -184,11 +172,7 @@ const totalAttentionCount = computed(() =>
                         :key="option.value"
                         type="button"
                         class="rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        :class="
-                            period === option.value
-                                ? 'bg-background text-foreground shadow-sm'
-                                : 'text-muted-foreground hover:text-foreground'
-                        "
+                        :class="period === option.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
                         @click="selectPeriod(option.value)"
                     >
                         {{ option.label }}
@@ -217,10 +201,14 @@ const totalAttentionCount = computed(() =>
                             class="group flex items-center justify-between rounded-lg border border-border bg-card px-4 py-3 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-muted/40"
                         >
                             <span>{{ shortcut.label }}</span>
-                            <ArrowRight class="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+                            <ArrowRight
+                                class="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+                            />
                         </Link>
                     </div>
-                    <p v-else class="text-sm text-muted-foreground">No modules are currently assigned to your account. Contact an administrator if you need access.</p>
+                    <p v-else class="text-sm text-muted-foreground">
+                        No modules are currently assigned to your account. Contact an administrator if you need access.
+                    </p>
                 </CardContent>
             </Card>
 
@@ -235,7 +223,8 @@ const totalAttentionCount = computed(() =>
                     <CardContent>
                         <div class="text-2xl font-bold tabular-nums">{{ formatCurrency(sales_kpis.net_sales_dpp, currencyCode) }}</div>
                         <p class="mt-1 text-xs text-muted-foreground">
-                            {{ sales_kpis.invoice_count }} posted {{ sales_kpis.invoice_count === 1 ? 'invoice' : 'invoices' }} · {{ period_range.label }}
+                            {{ sales_kpis.invoice_count }} posted {{ sales_kpis.invoice_count === 1 ? 'invoice' : 'invoices' }} ·
+                            {{ period_range.label }}
                         </p>
                     </CardContent>
                 </Card>
@@ -388,7 +377,9 @@ const totalAttentionCount = computed(() =>
                                 >
                                     {{ action.count }}
                                 </span>
-                                <ArrowRight class="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+                                <ArrowRight
+                                    class="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+                                />
                             </div>
                         </Link>
                     </CardContent>

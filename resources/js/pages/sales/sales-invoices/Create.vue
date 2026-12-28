@@ -325,7 +325,10 @@ const submit = (): void => {
                             <InputError :message="fieldErrors.due_date" />
                         </div>
 
-                        <div v-if="selectedSalesOrder" class="grid gap-3 rounded-lg border bg-muted/30 p-3 text-xs md:col-span-2 lg:col-span-4 lg:grid-cols-4">
+                        <div
+                            v-if="selectedSalesOrder"
+                            class="grid gap-3 rounded-lg border bg-muted/30 p-3 text-xs md:col-span-2 lg:col-span-4 lg:grid-cols-4"
+                        >
                             <div>
                                 <div class="font-medium uppercase tracking-wider text-muted-foreground">Customer</div>
                                 <div class="mt-0.5 font-medium">
@@ -475,7 +478,7 @@ const submit = (): void => {
                                         <td class="px-4 py-2 text-right font-mono font-medium tabular-nums">
                                             {{ formatCurrency(centsToDecimal(subtotalCents), currencyCode) }}
                                         </td>
-                                        <td v-if="canViewMargin" class="px-4 py-2 text-right font-mono text-muted-foreground tabular-nums">
+                                        <td v-if="canViewMargin" class="px-4 py-2 text-right font-mono tabular-nums text-muted-foreground">
                                             {{ formatCurrency(centsToDecimal(totalCogsCents), currencyCode) }}
                                         </td>
                                     </tr>

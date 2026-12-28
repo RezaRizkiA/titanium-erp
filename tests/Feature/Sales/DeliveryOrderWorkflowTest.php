@@ -19,11 +19,13 @@ use App\Models\Warehouse;
 use App\Services\Inventory\StockLedgerEntryData;
 use App\Services\Inventory\StockLedgerService;
 use App\Services\Sales\CustomerCreditService;
+use App\Services\Sales\DeliveryOrderService;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
+use LogicException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
@@ -740,5 +742,53 @@ class DeliveryOrderWorkflowTest extends TestCase
         $deleteResponse = $this->actingAs($ctx['manager'])
             ->delete("/sales/delivery-orders/{$sbyDo->id}");
         $this->assertContains($deleteResponse->getStatusCode(), [404, 405]);
+    }
+
+    public function test_cancel_posted_do_rejects_null_unit_cost_snapshot(): void
+    {
+        $ctx = $this->seedDeliveryContext();
+        $this->seedOpeningStock($ctx['whJkt'], $ctx['productA'], 10, '50000.00', $ctx['manager']);
+
+        $so = $this->createConfirmedSo($ctx['sales'], $ctx['customer'], $ctx['whJkt'], $ctx['productA'], 5, '150000.00');
+        $soItem = $so->items->firstOrFail();
+
+        $this->actingAs($ctx['warehouseJkt'])
+            ->post('/sales/delivery-orders', [
+                'sales_order_id' => $so->id,
+                'delivery_date' => '2026-12-28',
+                'items' => [
+                    ['sales_order_item_id' => $soItem->id, 'quantity' => 5],
+                ],
+            ])
+            ->assertRedirect();
+
+        $do = DeliveryOrder::query()->firstOrFail();
+
+        $this->actingAs($ctx['warehouseJkt'])
+            ->post("/sales/delivery-orders/{$do->id}/post")
+            ->assertRedirect("/sales/delivery-orders/{$do->id}");
+
+        $doItemId = (int) $do->items()->firstOrFail()->id;
+        DB::table('delivery_order_items')
+            ->where('id', $doItemId)
+            ->update(['unit_cost' => null]);
+
+        try {
+            app(DeliveryOrderService::class)->cancelPosted($ctx['manager'], $do, 'Corrupted snapshot test');
+            $this->fail('Expected LogicException when posted delivery order item has null unit_cost.');
+        } catch (LogicException $exception) {
+            $this->assertStringContainsString('unit_cost snapshot', $exception->getMessage());
+        }
+
+        $this->assertSame(DeliveryOrderStatus::Posted, $do->fresh()->status);
+        $this->assertSame(5, InventoryStock::query()
+            ->where('warehouse_id', $ctx['whJkt']->id)
+            ->where('product_id', $ctx['productA']->id)
+            ->value('qty_on_hand'));
+        $this->assertFalse(StockMovement::query()
+            ->where('reference_type', 'delivery_order')
+            ->where('reference_id', $do->id)
+            ->where('movement_type', StockMovementType::DeliveryOrderCancelIn->value)
+            ->exists());
     }
 }
