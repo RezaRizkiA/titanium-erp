@@ -33,7 +33,10 @@ Build **strictly one module at a time** (PRD Spec $\rightarrow$ Implementation P
    - **Plan (Ready):** `docs/plans/2026-12-27-module-4-procurement.md`
    - **Status:** Completed (`7/7` tasks completed & verified).  
    Purchase Order (PO) $\rightarrow$ Manager Approval $\rightarrow$ Goods Receipt (increases stock) $\rightarrow$ Supplier Invoice (Strict 3-Way Matching) & Accounts Payable (AP) Payments.
-5. **Module 5 — Sales (Order-to-Cash) & Executive Dashboard** *(Pending)*  
+5. **Module 5 — Sales (Order-to-Cash) & Executive Dashboard**
+   - **Spec (Approved):** `docs/specs/2026-12-28-module-5-sales-dashboard-design.md`
+   - **Plan (Ready):** `docs/plans/2026-12-28-module-5-sales-dashboard.md`
+   - **Status:** Completed (`8/8` tasks completed & verified).  
    Sales Order (SO) with stock/credit check $\rightarrow$ Delivery Order (deducts stock) $\rightarrow$ Sales Invoice & Accounts Receivable (AR) payments $\rightarrow$ Executive summary dashboard.
 
 **Global Non-Goals (Out of MVP Scope):** Multi-tenant SaaS/billing, HR & Payroll, Full Double-Entry General Ledger accounting (MVP tracks operational AP/AR and inventory valuation only), and retail barcode POS cashier screens.

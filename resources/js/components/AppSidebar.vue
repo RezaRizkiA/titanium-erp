@@ -16,14 +16,18 @@ import {
     LayoutGrid,
     Package,
     PackageCheck,
+    PackageOpen,
     Receipt,
+    ReceiptText,
     Scale,
     ScrollText,
     ShieldCheck,
+    ShoppingBag,
     ShoppingCart,
     Tags,
     Truck,
     Users,
+    Wallet,
     Warehouse,
 } from 'lucide-vue-next';
 import { computed } from 'vue';
@@ -109,6 +113,44 @@ const procurementNavItems = computed<NavItem[]>(() => {
             title: 'Supplier Payments',
             href: '/procurement/supplier-payments',
             icon: CreditCard,
+        });
+    }
+
+    return items;
+});
+
+const salesNavItems = computed<NavItem[]>(() => {
+    const items: NavItem[] = [];
+
+    if (can('sales-orders.view')) {
+        items.push({
+            title: 'Sales Orders',
+            href: '/sales/sales-orders',
+            icon: ShoppingBag,
+        });
+    }
+
+    if (can('delivery-orders.view')) {
+        items.push({
+            title: 'Delivery Orders',
+            href: '/sales/delivery-orders',
+            icon: PackageOpen,
+        });
+    }
+
+    if (can('sales-invoices.view')) {
+        items.push({
+            title: 'Sales Invoices',
+            href: '/sales/sales-invoices',
+            icon: ReceiptText,
+        });
+    }
+
+    if (can('customer-payments.view')) {
+        items.push({
+            title: 'Customer Payments',
+            href: '/sales/customer-payments',
+            icon: Wallet,
         });
     }
 
@@ -226,6 +268,7 @@ const adminNavItems = computed<NavItem[]>(() => {
             <NavMain title="Platform" :items="mainNavItems" />
             <NavMain v-if="inventoryNavItems.length > 0" title="Inventory" :items="inventoryNavItems" />
             <NavMain v-if="procurementNavItems.length > 0" title="Procurement" :items="procurementNavItems" />
+            <NavMain v-if="salesNavItems.length > 0" title="Sales" :items="salesNavItems" />
             <NavMain v-if="masterNavItems.length > 0" title="Master Data" :items="masterNavItems" />
             <NavMain v-if="adminNavItems.length > 0" title="Administration" :items="adminNavItems" />
         </SidebarContent>

@@ -116,5 +116,6 @@ class DatabaseSeeder extends Seeder
         $this->call(MasterDataSeeder::class);
         $this->call(InventorySeeder::class);
         $this->call(ProcurementSeeder::class);
+        $this->call(SalesSeeder::class);
     }
 }
