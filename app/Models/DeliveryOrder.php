@@ -6,6 +6,7 @@ use App\Enums\DeliveryOrderStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class DeliveryOrder extends Model
@@ -73,6 +74,24 @@ class DeliveryOrder extends Model
     public function items(): HasMany
     {
         return $this->hasMany(DeliveryOrderItem::class)->orderBy('id');
+    }
+
+    /**
+     * @return BelongsToMany<SalesInvoice, $this>
+     */
+    public function salesInvoices(): BelongsToMany
+    {
+        return $this->belongsToMany(SalesInvoice::class, 'sales_invoice_delivery_orders')
+            ->withPivot('is_active_claim')
+            ->withTimestamps()
+            ->orderBy('sales_invoices.id');
+    }
+
+    public function hasActiveInvoiceClaim(): bool
+    {
+        return $this->salesInvoices()
+            ->wherePivot('is_active_claim', true)
+            ->exists();
     }
 
     /**

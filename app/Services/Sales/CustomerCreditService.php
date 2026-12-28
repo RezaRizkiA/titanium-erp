@@ -3,18 +3,19 @@
 namespace App\Services\Sales;
 
 use App\Enums\DeliveryOrderStatus;
+use App\Enums\SalesInvoiceStatus;
 use App\Enums\SalesOrderStatus;
 use App\Models\Customer;
+use App\Models\SalesInvoice;
 use App\Models\SalesOrder;
 use Illuminate\Support\Facades\DB;
 
 class CustomerCreditService
 {
     /**
-     * Evaluate customer credit exposure and escalation triggers (Stage 2: Sales Orders + closed SO posted Delivery Orders).
+     * Evaluate customer credit exposure and escalation triggers (Stage 3: Sales Orders + Delivery Orders + Sales Invoices).
      *
      * Callers mutating state must hold a row lock on the customer record before invoking this method.
-     * Task 5 wires sales_invoices for unpaid_ar, unbilled_active_so deductions, and excluding invoiced DOs from unbilled_closed_so.
      *
      * @return array{
      *     credit_limit: string,
@@ -41,29 +42,33 @@ class CustomerCreditService
         $trimmedAdditional = trim($additionalAmount);
         $normalizedAdditional = $trimmedAdditional === '' ? '0.00' : bcadd($trimmedAdditional, '0', 2);
 
-        $activeSoQuery = SalesOrder::query()
+        $openInvoiceStatuses = [
+            SalesInvoiceStatus::Unpaid->value,
+            SalesInvoiceStatus::PartiallyPaid->value,
+        ];
+        $postedInvoiceStatuses = [
+            SalesInvoiceStatus::Unpaid->value,
+            SalesInvoiceStatus::PartiallyPaid->value,
+            SalesInvoiceStatus::Paid->value,
+        ];
+        $today = now()->toDateString();
+
+        $arRow = SalesInvoice::query()
             ->where('customer_id', $customer->id)
-            ->whereIn('status', [
-                SalesOrderStatus::Confirmed->value,
-                SalesOrderStatus::PartiallyDelivered->value,
-                SalesOrderStatus::Delivered->value,
-            ]);
+            ->whereIn('status', $openInvoiceStatuses)
+            ->selectRaw('COALESCE(SUM(grand_total - paid_amount), 0) AS unpaid_ar')
+            ->selectRaw('COUNT(*) AS active_unpaid_invoices_count')
+            ->selectRaw('COALESCE(SUM(CASE WHEN due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_invoices_count', [$today])
+            ->selectRaw('COALESCE(SUM(CASE WHEN due_date < ? THEN grand_total - paid_amount ELSE 0 END), 0) AS overdue_ar', [$today])
+            ->first();
 
-        if ($excludeSalesOrderId !== null) {
-            $activeSoQuery->whereKeyNot($excludeSalesOrderId);
-        }
+        $unpaidAr = bcadd((string) ($arRow->unpaid_ar ?? '0'), '0', 2);
+        $activeUnpaidInvoicesCount = (int) ($arRow->active_unpaid_invoices_count ?? 0);
+        $overdueInvoicesCount = (int) ($arRow->overdue_invoices_count ?? 0);
+        $overdueAr = bcadd((string) ($arRow->overdue_ar ?? '0'), '0', 2);
 
-        $unbilledActiveSoRaw = $activeSoQuery
-            ->selectRaw('COALESCE(SUM(grand_total), 0) AS total')
-            ->value('total');
-
-        $unbilledActiveSo = bcadd((string) ($unbilledActiveSoRaw ?? '0'), '0', 2);
-
-        $unpaidAr = '0.00';
-        $activeUnpaidInvoicesCount = 0;
-        $overdueInvoicesCount = 0;
-        $overdueAr = '0.00';
-        $unbilledClosedSo = $this->calculateUnbilledClosedSo($customer, $excludeSalesOrderId);
+        $unbilledActiveSo = $this->calculateUnbilledActiveSo($customer, $excludeSalesOrderId, $postedInvoiceStatuses);
+        $unbilledClosedSo = $this->calculateUnbilledClosedSo($customer, $excludeSalesOrderId, $postedInvoiceStatuses);
 
         $currentExposure = bcadd(bcadd($unpaidAr, $unbilledActiveSo, 2), $unbilledClosedSo, 2);
         $projectedExposure = bcadd($currentExposure, $normalizedAdditional, 2);
@@ -100,10 +105,58 @@ class CustomerCreditService
     }
 
     /**
-     * Sum gross value (DPP + PPN at so.tax_rate) of posted DO items on closed SOs.
-     * Task 5 refines this to exclude DOs claimed by posted sales invoices.
+     * Sum max(0, so.grand_total - total_posted_invoices_for_so) across active SOs.
+     *
+     * @param  list<string>  $postedInvoiceStatuses
      */
-    private function calculateUnbilledClosedSo(Customer $customer, ?int $excludeSalesOrderId): string
+    private function calculateUnbilledActiveSo(Customer $customer, ?int $excludeSalesOrderId, array $postedInvoiceStatuses): string
+    {
+        $activeSoQuery = SalesOrder::query()
+            ->where('customer_id', $customer->id)
+            ->whereIn('status', [
+                SalesOrderStatus::Confirmed->value,
+                SalesOrderStatus::PartiallyDelivered->value,
+                SalesOrderStatus::Delivered->value,
+            ]);
+
+        if ($excludeSalesOrderId !== null) {
+            $activeSoQuery->whereKeyNot($excludeSalesOrderId);
+        }
+
+        $activeOrders = $activeSoQuery->get(['id', 'grand_total']);
+        if ($activeOrders->isEmpty()) {
+            return '0.00';
+        }
+
+        $postedTotalsBySo = SalesInvoice::query()
+            ->whereIn('sales_order_id', $activeOrders->pluck('id')->all())
+            ->whereIn('status', $postedInvoiceStatuses)
+            ->groupBy('sales_order_id')
+            ->selectRaw('sales_order_id, COALESCE(SUM(grand_total), 0) AS total_posted')
+            ->pluck('total_posted', 'sales_order_id');
+
+        $total = '0.00';
+
+        foreach ($activeOrders as $activeOrder) {
+            $soGrandTotal = bcadd((string) $activeOrder->grand_total, '0', 2);
+            $postedForSo = bcadd((string) ($postedTotalsBySo[$activeOrder->id] ?? '0'), '0', 2);
+            $unbilled = bcsub($soGrandTotal, $postedForSo, 2);
+
+            if (bccomp($unbilled, '0.00', 2) > 0) {
+                $total = bcadd($total, $unbilled, 2);
+            }
+        }
+
+        return $total;
+    }
+
+    /**
+     * Sum gross value (DPP + PPN at so.tax_rate) of posted DO items on closed SOs not actively claimed by posted invoices.
+     * DOs claimed only by draft invoices remain in unbilled_closed_so until posted (zero gap, zero double-counting).
+     *
+     * @param  list<string>  $postedInvoiceStatuses
+     */
+    private function calculateUnbilledClosedSo(Customer $customer, ?int $excludeSalesOrderId, array $postedInvoiceStatuses): string
     {
         $closedSoQuery = SalesOrder::query()
             ->where('customer_id', $customer->id)
@@ -125,6 +178,14 @@ class CustomerCreditService
             ->join('sales_order_items', 'sales_order_items.id', '=', 'delivery_order_items.sales_order_item_id')
             ->whereIn('delivery_orders.sales_order_id', $closedOrderIds)
             ->where('delivery_orders.status', DeliveryOrderStatus::Posted->value)
+            ->whereNotExists(function ($subQuery) use ($postedInvoiceStatuses): void {
+                $subQuery->selectRaw('1')
+                    ->from('sales_invoice_delivery_orders')
+                    ->join('sales_invoices', 'sales_invoices.id', '=', 'sales_invoice_delivery_orders.sales_invoice_id')
+                    ->whereColumn('sales_invoice_delivery_orders.delivery_order_id', 'delivery_orders.id')
+                    ->where('sales_invoice_delivery_orders.is_active_claim', true)
+                    ->whereIn('sales_invoices.status', $postedInvoiceStatuses);
+            })
             ->get([
                 'delivery_orders.sales_order_id',
                 'delivery_order_items.quantity',

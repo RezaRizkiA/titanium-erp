@@ -315,7 +315,17 @@ class DeliveryOrderService
                 ]);
             }
 
-            // Guard 3 (active invoice claim check on sales_invoice_delivery_orders where is_active_claim = true) is wired in Task 5.
+            // Guard 3: Delivery order must not have an active claim from any sales invoice (draft or posted).
+            $hasActiveClaim = DB::table('sales_invoice_delivery_orders')
+                ->where('delivery_order_id', $lockedDo->id)
+                ->where('is_active_claim', true)
+                ->exists();
+
+            if ($hasActiveClaim) {
+                throw ValidationException::withMessages([
+                    'status' => ['Cannot cancel a posted delivery order that is actively linked to a sales invoice. Cancel or void the invoice first.'],
+                ]);
+            }
 
             // Guard 4: Mandatory cancellation reason.
             $normalizedReason = trim($reason);

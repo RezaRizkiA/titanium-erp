@@ -17,6 +17,7 @@ import {
     Edit3,
     Eye,
     Lock,
+    ReceiptText,
     Send,
     ShieldAlert,
     ThumbsDown,
@@ -87,6 +88,13 @@ interface CreditSummary {
     can_auto_confirm: boolean;
 }
 
+interface ActiveInvoiceRef {
+    id: number;
+    invoice_number: string;
+    status: string;
+    status_label: string;
+}
+
 interface LinkedDeliveryOrderRow {
     id: number;
     delivery_number: string;
@@ -97,6 +105,24 @@ interface LinkedDeliveryOrderRow {
     status_label: string;
     items_count: number;
     total_quantity: number;
+    creator_name: string;
+    posted_by: string | null;
+    posted_at: string | null;
+    active_invoice: ActiveInvoiceRef | null;
+}
+
+interface LinkedSalesInvoiceRow {
+    id: number;
+    invoice_number: string;
+    invoice_date: string | null;
+    due_date: string | null;
+    grand_total: string;
+    paid_amount: string;
+    balance_due: string;
+    status: string;
+    status_label: string;
+    is_overdue: boolean;
+    linked_do_count: number;
     creator_name: string;
     posted_by: string | null;
     posted_at: string | null;
@@ -141,7 +167,9 @@ interface SalesOrderDetail {
     cancellation_reason: string | null;
     summary: SalesOrderSummary;
     items: SalesOrderItemRow[];
+    has_unbilled_posted_dos: boolean;
     delivery_orders: LinkedDeliveryOrderRow[];
+    sales_invoices: LinkedSalesInvoiceRow[];
 }
 
 const props = defineProps<{
@@ -162,6 +190,27 @@ const breadcrumbs: BreadcrumbItem[] = [
 
 const page = usePage<SharedData>();
 const { can } = usePermission();
+
+const canCreateSalesInvoice = computed(() => props.salesOrder.has_unbilled_posted_dos && can('sales-invoices.create'));
+
+const invoiceBadgeClass = (status: string): string => {
+    switch (status) {
+        case 'draft':
+            return 'bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200';
+        case 'unpaid':
+            return 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
+        case 'partially_paid':
+            return 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300';
+        case 'paid':
+            return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300';
+        case 'cancelled':
+            return 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300';
+        case 'void':
+            return 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300';
+        default:
+            return 'bg-muted text-muted-foreground';
+    }
+};
 
 const currencyCode = computed(() => page.props.company?.currency_code || 'IDR');
 const flashSuccess = computed(() => page.props.flash?.success);
@@ -652,7 +701,7 @@ const statusBadgeClass = (status: string): string => {
                     </div>
                 </CardHeader>
                 <CardContent class="space-y-4 text-sm">
-                    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+                    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         <div>
                             <div class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Credit Limit</div>
                             <div class="mt-1 font-mono font-semibold tabular-nums">
@@ -675,6 +724,20 @@ const statusBadgeClass = (status: string): string => {
                             <div class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Unpaid AR</div>
                             <div class="mt-1 font-mono font-semibold tabular-nums">
                                 {{ formatCurrency(creditSummary.unpaid_ar, currencyCode) }}
+                            </div>
+                        </div>
+                        <div>
+                            <div class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Overdue AR</div>
+                            <div
+                                :class="[
+                                    'mt-1 font-mono font-semibold tabular-nums',
+                                    creditSummary.overdue_invoices_count > 0 ? 'text-rose-600 dark:text-rose-400' : '',
+                                ]"
+                            >
+                                {{ formatCurrency(creditSummary.overdue_ar, currencyCode) }}
+                            </div>
+                            <div class="text-[11px] text-muted-foreground">
+                                {{ creditSummary.overdue_invoices_count }} overdue invoice{{ creditSummary.overdue_invoices_count === 1 ? '' : 's' }}
                             </div>
                         </div>
                         <div>
@@ -1061,6 +1124,100 @@ const statusBadgeClass = (status: string): string => {
                                         <Link
                                             v-if="can('delivery-orders.view')"
                                             :href="route('sales.delivery-orders.show', { deliveryOrder: doRow.id })"
+                                            class="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
+                                        >
+                                            <Eye class="h-3.5 w-3.5" />
+                                            View
+                                        </Link>
+                                        <span v-else class="text-xs text-muted-foreground">—</span>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader class="flex flex-row items-center justify-between gap-4 space-y-0">
+                    <div>
+                        <CardTitle class="text-base">Sales Invoices</CardTitle>
+                        <CardDescription>Customer invoices issued against posted delivery orders from this sales order.</CardDescription>
+                    </div>
+                    <Button v-if="canCreateSalesInvoice" as-child variant="outline" size="sm">
+                        <Link :href="route('sales.sales-invoices.create', { sales_order_id: salesOrder.id })">
+                            <ReceiptText class="mr-1.5 h-4 w-4" />
+                            Create Sales Invoice
+                        </Link>
+                    </Button>
+                </CardHeader>
+                <CardContent class="p-0">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm">
+                            <thead class="border-b bg-muted/40 text-left text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                                <tr>
+                                    <th class="px-4 py-3">Invoice #</th>
+                                    <th class="px-4 py-3">Invoice Date</th>
+                                    <th class="px-4 py-3">Due Date</th>
+                                    <th class="px-4 py-3">Status</th>
+                                    <th class="px-4 py-3 text-right">DOs</th>
+                                    <th class="px-4 py-3 text-right">Grand Total</th>
+                                    <th class="px-4 py-3 text-right">Balance Due</th>
+                                    <th class="px-4 py-3 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr v-if="salesOrder.sales_invoices.length === 0">
+                                    <td colspan="8" class="px-4 py-8 text-center text-muted-foreground">
+                                        No sales invoices created for this sales order yet.
+                                    </td>
+                                </tr>
+                                <tr v-for="invRow in salesOrder.sales_invoices" :key="invRow.id" class="hover:bg-muted/20">
+                                    <td class="whitespace-nowrap px-4 py-3">
+                                        <Link
+                                            v-if="can('sales-invoices.view')"
+                                            :href="route('sales.sales-invoices.show', { salesInvoice: invRow.id })"
+                                            class="inline-flex rounded-md border border-input bg-background px-2 py-0.5 font-mono text-xs font-medium text-primary transition-colors hover:bg-accent"
+                                        >
+                                            {{ invRow.invoice_number }}
+                                        </Link>
+                                        <span v-else class="inline-flex rounded-md border bg-muted px-2 py-0.5 font-mono text-xs font-medium">
+                                            {{ invRow.invoice_number }}
+                                        </span>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 font-mono text-xs">{{ invRow.invoice_date || '—' }}</td>
+                                    <td
+                                        :class="[
+                                            'whitespace-nowrap px-4 py-3 font-mono text-xs',
+                                            invRow.is_overdue ? 'font-semibold text-rose-600 dark:text-rose-400' : '',
+                                        ]"
+                                    >
+                                        {{ invRow.due_date || '—' }}
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span :class="['inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium', invoiceBadgeClass(invRow.status)]">
+                                                {{ invRow.status_label }}
+                                            </span>
+                                            <span
+                                                v-if="invRow.is_overdue"
+                                                class="inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                                            >
+                                                Overdue
+                                            </span>
+                                        </div>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right font-mono tabular-nums">{{ invRow.linked_do_count }}</td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right font-mono font-medium tabular-nums">
+                                        {{ formatCurrency(invRow.grand_total, currencyCode) }}
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right font-mono font-medium tabular-nums">
+                                        {{ formatCurrency(invRow.balance_due, currencyCode) }}
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3 text-right">
+                                        <Link
+                                            v-if="can('sales-invoices.view')"
+                                            :href="route('sales.sales-invoices.show', { salesInvoice: invRow.id })"
                                             class="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
                                         >
                                             <Eye class="h-3.5 w-3.5" />

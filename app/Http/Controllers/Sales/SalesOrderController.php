@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Sales;
 
+use App\Enums\DeliveryOrderStatus;
 use App\Enums\SalesOrderStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Sales\ApproveCreditSalesOrderRequest;
@@ -14,6 +15,7 @@ use App\Models\Customer;
 use App\Models\DeliveryOrder;
 use App\Models\InventoryStock;
 use App\Models\Product;
+use App\Models\SalesInvoice;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderItem;
 use App\Models\User;
@@ -192,9 +194,19 @@ class SalesOrderController extends Controller
             'closer:id,name',
             'canceller:id,name',
             'deliveryOrders' => static fn ($query) => $query
-                ->with(['creator:id,name', 'poster:id,name'])
+                ->with([
+                    'creator:id,name',
+                    'poster:id,name',
+                    'salesInvoices' => static fn ($q) => $q
+                        ->wherePivot('is_active_claim', true)
+                        ->select(['sales_invoices.id', 'sales_invoices.invoice_number', 'sales_invoices.status']),
+                ])
                 ->withCount('items')
                 ->withSum('items as total_quantity', 'quantity')
+                ->orderByDesc('id'),
+            'salesInvoices' => static fn ($query) => $query
+                ->with(['creator:id,name', 'poster:id,name'])
+                ->withCount('deliveryOrders as linked_do_count')
                 ->orderByDesc('id'),
         ]);
 
@@ -255,6 +267,10 @@ class SalesOrderController extends Controller
             )
             : null;
 
+        $hasUnbilledPostedDos = $salesOrder->deliveryOrders->contains(
+            static fn (DeliveryOrder $do): bool => $do->status === DeliveryOrderStatus::Posted && $do->salesInvoices->isEmpty(),
+        );
+
         return Inertia::render('sales/sales-orders/Show', [
             'salesOrder' => [
                 'id' => $salesOrder->id,
@@ -314,19 +330,46 @@ class SalesOrderController extends Controller
                     'total_remaining_qty' => $totalOrderedQty - $totalDeliveredQty,
                 ],
                 'items' => $items,
-                'delivery_orders' => $salesOrder->deliveryOrders->map(static fn (DeliveryOrder $do): array => [
-                    'id' => $do->id,
-                    'delivery_number' => $do->delivery_number,
-                    'delivery_date' => $do->delivery_date?->toDateString(),
-                    'recipient_name' => $do->recipient_name,
-                    'vehicle_number' => $do->vehicle_number,
-                    'status' => $do->status->value,
-                    'status_label' => $do->status->label(),
-                    'items_count' => (int) $do->items_count,
-                    'total_quantity' => (int) ($do->total_quantity ?? 0),
-                    'creator_name' => $do->creator?->name ?? 'System',
-                    'posted_by' => $do->poster?->name,
-                    'posted_at' => $do->posted_at?->toIso8601String(),
+                'has_unbilled_posted_dos' => $hasUnbilledPostedDos,
+                'delivery_orders' => $salesOrder->deliveryOrders->map(static function (DeliveryOrder $do): array {
+                    $activeInvoice = $do->salesInvoices->first();
+
+                    return [
+                        'id' => $do->id,
+                        'delivery_number' => $do->delivery_number,
+                        'delivery_date' => $do->delivery_date?->toDateString(),
+                        'recipient_name' => $do->recipient_name,
+                        'vehicle_number' => $do->vehicle_number,
+                        'status' => $do->status->value,
+                        'status_label' => $do->status->label(),
+                        'items_count' => (int) $do->items_count,
+                        'total_quantity' => (int) ($do->total_quantity ?? 0),
+                        'creator_name' => $do->creator?->name ?? 'System',
+                        'posted_by' => $do->poster?->name,
+                        'posted_at' => $do->posted_at?->toIso8601String(),
+                        'active_invoice' => $activeInvoice !== null ? [
+                            'id' => $activeInvoice->id,
+                            'invoice_number' => $activeInvoice->invoice_number,
+                            'status' => $activeInvoice->status->value,
+                            'status_label' => $activeInvoice->status->label(),
+                        ] : null,
+                    ];
+                })->values()->all(),
+                'sales_invoices' => $salesOrder->salesInvoices->map(static fn (SalesInvoice $invoice): array => [
+                    'id' => $invoice->id,
+                    'invoice_number' => $invoice->invoice_number,
+                    'invoice_date' => $invoice->invoice_date?->toDateString(),
+                    'due_date' => $invoice->due_date?->toDateString(),
+                    'grand_total' => bcadd((string) $invoice->grand_total, '0', 2),
+                    'paid_amount' => bcadd((string) $invoice->paid_amount, '0', 2),
+                    'balance_due' => $invoice->balance_due,
+                    'status' => $invoice->status->value,
+                    'status_label' => $invoice->status->label(),
+                    'is_overdue' => $invoice->is_overdue,
+                    'linked_do_count' => (int) $invoice->linked_do_count,
+                    'creator_name' => $invoice->creator?->name ?? 'System',
+                    'posted_by' => $invoice->poster?->name,
+                    'posted_at' => $invoice->posted_at?->toIso8601String(),
                 ])->values()->all(),
             ],
             'creditSummary' => $creditSummary,

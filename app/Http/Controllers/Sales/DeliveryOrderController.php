@@ -40,6 +40,8 @@ class DeliveryOrderController extends Controller
         $search = QueryFilter::string($request, 'search');
         $rawStatus = QueryFilter::string($request, 'status');
         $status = DeliveryOrderStatus::tryFrom($rawStatus);
+        $rawBillingStatus = QueryFilter::string($request, 'billing_status');
+        $billingStatus = in_array($rawBillingStatus, ['unbilled', 'billed'], true) ? $rawBillingStatus : '';
         $selectedWarehouseId = QueryFilter::positiveBigint(QueryFilter::string($request, 'warehouse_id'));
 
         if ($selectedWarehouseId !== null && ! $user->canAccessWarehouse($selectedWarehouseId)) {
@@ -55,6 +57,9 @@ class DeliveryOrderController extends Controller
                 'salesOrder.customer:id,code,name,is_active',
                 'warehouse:id,code,name,is_active',
                 'creator:id,name',
+                'salesInvoices' => static fn ($q) => $q
+                    ->wherePivot('is_active_claim', true)
+                    ->select(['sales_invoices.id', 'sales_invoices.invoice_number', 'sales_invoices.status']),
             ])
             ->withCount('items')
             ->withSum('items as total_quantity', 'quantity');
@@ -77,6 +82,13 @@ class DeliveryOrderController extends Controller
             $query->where('delivery_orders.status', $status->value);
         }
 
+        if ($billingStatus === 'billed') {
+            $query->whereHas('salesInvoices', static fn ($q) => $q->where('sales_invoice_delivery_orders.is_active_claim', true));
+        } elseif ($billingStatus === 'unbilled') {
+            $query->where('delivery_orders.status', DeliveryOrderStatus::Posted->value)
+                ->whereDoesntHave('salesInvoices', static fn ($q) => $q->where('sales_invoice_delivery_orders.is_active_claim', true));
+        }
+
         if ($selectedWarehouseId !== null) {
             $query->where('delivery_orders.warehouse_id', $selectedWarehouseId);
         }
@@ -93,27 +105,41 @@ class DeliveryOrderController extends Controller
             ->orderByDesc('delivery_orders.id')
             ->paginate(15)
             ->withQueryString()
-            ->through(fn (DeliveryOrder $do): array => [
-                'id' => $do->id,
-                'delivery_number' => $do->delivery_number,
-                'sales_order_id' => $do->sales_order_id,
-                'so_number' => $do->salesOrder?->so_number ?? '',
-                'customer_po_number' => $do->salesOrder?->customer_po_number,
-                'customer_name' => $do->salesOrder?->customer?->name ?? '',
-                'warehouse_id' => $do->warehouse_id,
-                'warehouse_code' => $do->warehouse?->code ?? '',
-                'warehouse_name' => $do->warehouse?->name ?? '',
-                'warehouse_is_active' => (bool) ($do->warehouse?->is_active ?? false),
-                'delivery_date' => $do->delivery_date?->toDateString(),
-                'recipient_name' => $do->recipient_name,
-                'vehicle_number' => $do->vehicle_number,
-                'status' => $do->status->value,
-                'status_label' => $do->status->label(),
-                'items_count' => (int) $do->items_count,
-                'total_quantity' => (int) ($do->total_quantity ?? 0),
-                'creator_name' => $do->creator?->name ?? 'System',
-                'created_at' => $do->created_at?->toIso8601String(),
-            ]);
+            ->through(function (DeliveryOrder $do): array {
+                $activeInvoice = $do->salesInvoices->first();
+                $rowBillingStatus = $activeInvoice !== null
+                    ? 'billed'
+                    : ($do->status === DeliveryOrderStatus::Posted ? 'unbilled' : null);
+
+                return [
+                    'id' => $do->id,
+                    'delivery_number' => $do->delivery_number,
+                    'sales_order_id' => $do->sales_order_id,
+                    'so_number' => $do->salesOrder?->so_number ?? '',
+                    'customer_po_number' => $do->salesOrder?->customer_po_number,
+                    'customer_name' => $do->salesOrder?->customer?->name ?? '',
+                    'warehouse_id' => $do->warehouse_id,
+                    'warehouse_code' => $do->warehouse?->code ?? '',
+                    'warehouse_name' => $do->warehouse?->name ?? '',
+                    'warehouse_is_active' => (bool) ($do->warehouse?->is_active ?? false),
+                    'delivery_date' => $do->delivery_date?->toDateString(),
+                    'recipient_name' => $do->recipient_name,
+                    'vehicle_number' => $do->vehicle_number,
+                    'status' => $do->status->value,
+                    'status_label' => $do->status->label(),
+                    'billing_status' => $rowBillingStatus,
+                    'active_invoice' => $activeInvoice !== null ? [
+                        'id' => $activeInvoice->id,
+                        'invoice_number' => $activeInvoice->invoice_number,
+                        'status' => $activeInvoice->status->value,
+                        'status_label' => $activeInvoice->status->label(),
+                    ] : null,
+                    'items_count' => (int) $do->items_count,
+                    'total_quantity' => (int) ($do->total_quantity ?? 0),
+                    'creator_name' => $do->creator?->name ?? 'System',
+                    'created_at' => $do->created_at?->toIso8601String(),
+                ];
+            });
 
         return Inertia::render('sales/delivery-orders/Index', [
             'deliveryOrders' => $deliveryOrders,
@@ -131,6 +157,7 @@ class DeliveryOrderController extends Controller
             'filters' => [
                 'search' => $search,
                 'status' => $status?->value ?? '',
+                'billing_status' => $billingStatus,
                 'warehouse_id' => $selectedWarehouseId !== null ? (string) $selectedWarehouseId : '',
                 'date_from' => $dateFrom,
                 'date_to' => $dateTo,
@@ -270,7 +297,12 @@ class DeliveryOrderController extends Controller
             'creator:id,name',
             'poster:id,name',
             'canceller:id,name',
+            'salesInvoices' => static fn ($q) => $q
+                ->wherePivot('is_active_claim', true)
+                ->select(['sales_invoices.id', 'sales_invoices.invoice_number', 'sales_invoices.status']),
         ]);
+
+        $activeInvoice = $deliveryOrder->salesInvoices->first();
 
         $totalQuantity = 0;
         $totalCogs = '0.00';
@@ -335,6 +367,12 @@ class DeliveryOrderController extends Controller
                 'cancelled_by' => $deliveryOrder->canceller?->name,
                 'cancelled_at' => $deliveryOrder->cancelled_at?->toIso8601String(),
                 'cancellation_reason' => $deliveryOrder->cancellation_reason,
+                'active_invoice' => $activeInvoice !== null ? [
+                    'id' => $activeInvoice->id,
+                    'invoice_number' => $activeInvoice->invoice_number,
+                    'status' => $activeInvoice->status->value,
+                    'status_label' => $activeInvoice->status->label(),
+                ] : null,
                 'summary' => [
                     'items_count' => count($items),
                     'total_quantity' => $totalQuantity,

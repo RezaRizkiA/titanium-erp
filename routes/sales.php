@@ -2,6 +2,7 @@
 
 use App\Enums\SystemPermission;
 use App\Http\Controllers\Sales\DeliveryOrderController;
+use App\Http\Controllers\Sales\SalesInvoiceController;
 use App\Http\Controllers\Sales\SalesOrderController;
 use Illuminate\Support\Facades\Route;
 
@@ -88,3 +89,39 @@ Route::post('/delivery-orders/{deliveryOrder}/post', [DeliveryOrderController::c
 Route::post('/delivery-orders/{deliveryOrder}/cancel-posted', [DeliveryOrderController::class, 'cancelPosted'])
     ->middleware('permission:'.SystemPermission::DeliveryOrdersCancelPosted->value)
     ->name('delivery-orders.cancel-posted');
+
+Route::get('/sales-invoices', [SalesInvoiceController::class, 'index'])
+    ->middleware('permission:'.SystemPermission::SalesInvoicesView->value)
+    ->name('sales-invoices.index');
+
+Route::get('/sales-invoices/create', [SalesInvoiceController::class, 'create'])
+    ->middleware('permission:'.SystemPermission::SalesInvoicesCreate->value)
+    ->name('sales-invoices.create');
+
+Route::post('/sales-invoices', [SalesInvoiceController::class, 'store'])
+    ->middleware('permission:'.SystemPermission::SalesInvoicesCreate->value)
+    ->name('sales-invoices.store');
+
+Route::get('/sales-invoices/{salesInvoice}', [SalesInvoiceController::class, 'show'])
+    ->middleware('permission:'.SystemPermission::SalesInvoicesView->value)
+    ->name('sales-invoices.show');
+
+Route::get('/sales-invoices/{salesInvoice}/edit', [SalesInvoiceController::class, 'edit'])
+    ->middleware('permission:'.SystemPermission::SalesInvoicesCreate->value)
+    ->name('sales-invoices.edit');
+
+Route::put('/sales-invoices/{salesInvoice}', [SalesInvoiceController::class, 'update'])
+    ->middleware('permission:'.SystemPermission::SalesInvoicesCreate->value)
+    ->name('sales-invoices.update');
+
+Route::post('/sales-invoices/{salesInvoice}/cancel', [SalesInvoiceController::class, 'cancel'])
+    ->middleware('permission:'.SystemPermission::SalesInvoicesCreate->value)
+    ->name('sales-invoices.cancel');
+
+Route::post('/sales-invoices/{salesInvoice}/post', [SalesInvoiceController::class, 'post'])
+    ->middleware('permission:'.SystemPermission::SalesInvoicesPost->value)
+    ->name('sales-invoices.post');
+
+Route::post('/sales-invoices/{salesInvoice}/void', [SalesInvoiceController::class, 'void'])
+    ->middleware('permission:'.SystemPermission::SalesInvoicesVoid->value)
+    ->name('sales-invoices.void');

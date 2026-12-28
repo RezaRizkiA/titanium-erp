@@ -121,6 +121,14 @@ class SalesOrder extends Model
     }
 
     /**
+     * @return HasMany<SalesInvoice, $this>
+     */
+    public function salesInvoices(): HasMany
+    {
+        return $this->hasMany(SalesInvoice::class);
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function creator(): BelongsTo

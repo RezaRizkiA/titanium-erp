@@ -11,6 +11,13 @@ import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { AlertTriangle, CheckCircle2, Eye, Filter, Plus, RotateCcw, Search, XCircle } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
+interface ActiveInvoiceRef {
+    id: number;
+    invoice_number: string;
+    status: string;
+    status_label: string;
+}
+
 interface DeliveryOrderRow {
     id: number;
     delivery_number: string;
@@ -27,6 +34,8 @@ interface DeliveryOrderRow {
     vehicle_number: string | null;
     status: string;
     status_label: string;
+    billing_status: 'unbilled' | 'billed' | null;
+    active_invoice: ActiveInvoiceRef | null;
     items_count: number;
     total_quantity: number;
     creator_name: string;
@@ -48,6 +57,7 @@ interface OptionItem {
 interface Filters {
     search: string;
     status: string;
+    billing_status: string;
     warehouse_id: string;
     date_from: string;
     date_to: string;
@@ -79,6 +89,7 @@ const filterErrors = computed(() => {
 
 const search = ref(props.filters.search);
 const statusFilter = ref(props.filters.status);
+const billingStatusFilter = ref(props.filters.billing_status);
 const warehouseFilter = ref(props.filters.warehouse_id);
 const dateFrom = ref(props.filters.date_from);
 const dateTo = ref(props.filters.date_to);
@@ -88,6 +99,7 @@ watch(
     (nextFilters) => {
         search.value = nextFilters.search;
         statusFilter.value = nextFilters.status;
+        billingStatusFilter.value = nextFilters.billing_status;
         warehouseFilter.value = nextFilters.warehouse_id;
         dateFrom.value = nextFilters.date_from;
         dateTo.value = nextFilters.date_to;
@@ -100,6 +112,7 @@ const applyFilters = (): void => {
         {
             search: search.value || undefined,
             status: statusFilter.value || undefined,
+            billing_status: billingStatusFilter.value || undefined,
             warehouse_id: warehouseFilter.value || undefined,
             date_from: dateFrom.value || undefined,
             date_to: dateTo.value || undefined,
@@ -114,6 +127,7 @@ const applyFilters = (): void => {
 const resetFilters = (): void => {
     search.value = '';
     statusFilter.value = '';
+    billingStatusFilter.value = '';
     warehouseFilter.value = '';
     dateFrom.value = '';
     dateTo.value = '';
@@ -230,6 +244,19 @@ const statusBadgeClass = (status: string): string => {
                         </div>
 
                         <div class="grid gap-1.5">
+                            <Label for="do-billing-status">Billing Status</Label>
+                            <select
+                                id="do-billing-status"
+                                v-model="billingStatusFilter"
+                                class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                            >
+                                <option value="">All</option>
+                                <option value="unbilled">Unbilled</option>
+                                <option value="billed">Billed</option>
+                            </select>
+                        </div>
+
+                        <div class="grid gap-1.5">
                             <Label for="do-date-from">Delivery From</Label>
                             <Input id="do-date-from" v-model="dateFrom" type="date" />
                         </div>
@@ -265,6 +292,7 @@ const statusBadgeClass = (status: string): string => {
                                     <th class="px-4 py-3">Delivery Date</th>
                                     <th class="px-4 py-3">Recipient / Vehicle</th>
                                     <th class="px-4 py-3">Status</th>
+                                    <th class="px-4 py-3">Billing</th>
                                     <th class="px-4 py-3 text-right">Items</th>
                                     <th class="px-4 py-3 text-right">Total Qty</th>
                                     <th class="px-4 py-3 text-right">Actions</th>
@@ -272,7 +300,7 @@ const statusBadgeClass = (status: string): string => {
                             </thead>
                             <tbody class="divide-y">
                                 <tr v-if="deliveryOrders.data.length === 0">
-                                    <td colspan="9" class="px-4 py-10 text-center text-muted-foreground">
+                                    <td colspan="10" class="px-4 py-10 text-center text-muted-foreground">
                                         No delivery orders match the selected filters.
                                     </td>
                                 </tr>
@@ -324,6 +352,30 @@ const statusBadgeClass = (status: string): string => {
                                         <span :class="['inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium', statusBadgeClass(row.status)]">
                                             {{ row.status_label }}
                                         </span>
+                                    </td>
+                                    <td class="whitespace-nowrap px-4 py-3">
+                                        <template v-if="row.active_invoice">
+                                            <Link
+                                                v-if="can('sales-invoices.view')"
+                                                :href="route('sales.sales-invoices.show', { salesInvoice: row.active_invoice.id })"
+                                                class="inline-flex rounded-full bg-blue-100 px-2.5 py-0.5 font-mono text-[11px] font-medium text-blue-800 hover:underline dark:bg-blue-950/60 dark:text-blue-300"
+                                            >
+                                                {{ row.active_invoice.invoice_number }}
+                                            </Link>
+                                            <span
+                                                v-else
+                                                class="inline-flex rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                                            >
+                                                Billed
+                                            </span>
+                                        </template>
+                                        <span
+                                            v-else-if="row.billing_status === 'unbilled'"
+                                            class="inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                        >
+                                            Unbilled
+                                        </span>
+                                        <span v-else class="text-xs text-muted-foreground">—</span>
                                     </td>
                                     <td class="whitespace-nowrap px-4 py-3 text-right font-mono tabular-nums">
                                         {{ row.items_count }}

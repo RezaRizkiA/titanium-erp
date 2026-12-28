@@ -51,6 +51,13 @@ interface DeliveryOrderItemRow {
     notes: string | null;
 }
 
+interface ActiveInvoiceRef {
+    id: number;
+    invoice_number: string;
+    status: string;
+    status_label: string;
+}
+
 interface DeliveryOrderDetail {
     id: number;
     delivery_number: string;
@@ -70,6 +77,7 @@ interface DeliveryOrderDetail {
     cancelled_by: string | null;
     cancelled_at: string | null;
     cancellation_reason: string | null;
+    active_invoice: ActiveInvoiceRef | null;
     summary: {
         items_count: number;
         total_quantity: number;
@@ -128,6 +136,7 @@ const canCancelPosted = computed(
     () =>
         props.deliveryOrder.status === 'posted' &&
         props.deliveryOrder.sales_order?.status !== 'closed' &&
+        props.deliveryOrder.active_invoice === null &&
         can('delivery-orders.cancel-posted') &&
         hasWarehouseAccess.value,
 );
@@ -401,6 +410,45 @@ const statusBadgeClass = (status: string): string => {
                             class="rounded-md border border-slate-300 bg-slate-100/80 p-3 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-300"
                         >
                             The parent sales order is closed short, so this posted delivery order cannot be cancelled or reversed.
+                        </div>
+
+                        <div
+                            v-if="deliveryOrder.status === 'posted'"
+                            class="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 p-3 text-xs"
+                        >
+                            <div class="font-medium uppercase tracking-wider text-muted-foreground">Billing Status</div>
+                            <template v-if="deliveryOrder.active_invoice">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span
+                                        class="inline-flex rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                                    >
+                                        Billed ({{ deliveryOrder.active_invoice.status_label }})
+                                    </span>
+                                    <Link
+                                        v-if="can('sales-invoices.view')"
+                                        :href="route('sales.sales-invoices.show', { salesInvoice: deliveryOrder.active_invoice.id })"
+                                        class="font-mono font-medium text-primary hover:underline"
+                                    >
+                                        {{ deliveryOrder.active_invoice.invoice_number }}
+                                    </Link>
+                                    <span v-else class="font-mono font-medium">{{ deliveryOrder.active_invoice.invoice_number }}</span>
+                                </div>
+                            </template>
+                            <span
+                                v-else
+                                class="inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                            >
+                                Unbilled
+                            </span>
+                        </div>
+
+                        <div
+                            v-if="deliveryOrder.status === 'posted' && deliveryOrder.active_invoice !== null"
+                            class="rounded-md border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-800 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300"
+                        >
+                            This delivery order is actively claimed by sales invoice
+                            <span class="font-mono font-medium">{{ deliveryOrder.active_invoice.invoice_number }}</span>
+                            and cannot be cancelled until the invoice is cancelled or voided.
                         </div>
 
                         <div class="border-t pt-4">
