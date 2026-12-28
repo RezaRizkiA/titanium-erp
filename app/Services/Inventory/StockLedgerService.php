@@ -284,10 +284,12 @@ class StockLedgerService
             StockMovementType::TransferIn,
             StockMovementType::TransferCancelIn,
             StockMovementType::GoodsReceiptIn,
-            StockMovementType::GoodsReceiptCancelOut => true,
+            StockMovementType::GoodsReceiptCancelOut,
+            StockMovementType::DeliveryOrderCancelIn => true,
             StockMovementType::AdjustmentIn,
             StockMovementType::AdjustmentOut,
-            StockMovementType::TransferOut => false,
+            StockMovementType::TransferOut,
+            StockMovementType::DeliveryOrderOut => false,
         };
     }
 

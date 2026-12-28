@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\Inventory\InventoryStockQueryService;
 use App\Support\QueryFilter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +15,10 @@ use Inertia\Response;
 
 class InventoryStockController extends Controller
 {
+    public function __construct(
+        private readonly InventoryStockQueryService $stockQueryService,
+    ) {}
+
     /** @var list<string> */
     private const STOCK_STATUS_FILTERS = [
         'all',
@@ -38,45 +43,8 @@ class InventoryStockController extends Controller
             abort(403);
         }
 
-        $baseQuery = DB::table('warehouses')
-            ->crossJoin('products')
-            ->join('categories', 'categories.id', '=', 'products.category_id')
-            ->join('uoms', 'uoms.id', '=', 'products.uom_id')
-            ->leftJoin('inventory_stocks', function ($join): void {
-                $join->on('inventory_stocks.warehouse_id', '=', 'warehouses.id')
-                    ->on('inventory_stocks.product_id', '=', 'products.id');
-            })
-            ->where(function ($query): void {
-                $query->where(function ($activePair): void {
-                    $activePair->where('warehouses.is_active', true)
-                        ->where('products.is_active', true);
-                })->orWhereRaw('COALESCE(inventory_stocks.qty_on_hand, 0) > 0');
-            });
-
-        $accessibleWarehouseIds = $user->accessibleWarehouseIds();
-        if ($accessibleWarehouseIds !== null) {
-            $baseQuery->whereIn('warehouses.id', $accessibleWarehouseIds);
-        }
-
-        if ($selectedWarehouseId !== null) {
-            $baseQuery->where('warehouses.id', $selectedWarehouseId);
-        }
-
-        $kpiRow = (clone $baseQuery)
-            ->selectRaw('
-                COALESCE(SUM(COALESCE(inventory_stocks.qty_on_hand, 0) * COALESCE(inventory_stocks.average_cost, 0)), 0) AS total_valuation,
-                COALESCE(SUM(CASE WHEN COALESCE(inventory_stocks.qty_on_hand, 0) > 0 AND products.min_stock > 0 AND COALESCE(inventory_stocks.qty_on_hand, 0) <= products.min_stock THEN 1 ELSE 0 END), 0) AS low_stock_count,
-                COALESCE(SUM(CASE WHEN COALESCE(inventory_stocks.qty_on_hand, 0) = 0 THEN 1 ELSE 0 END), 0) AS out_of_stock_count
-            ')
-            ->first();
-
-        $summary = [
-            'total_valuation' => bcadd((string) ($kpiRow->total_valuation ?? '0'), '0', 2),
-            'low_stock_count' => (int) ($kpiRow->low_stock_count ?? 0),
-            'out_of_stock_count' => (int) ($kpiRow->out_of_stock_count ?? 0),
-        ];
-
-        $stockQuery = clone $baseQuery;
+        $stockQuery = $this->stockQueryService->baseQuery($user, $selectedWarehouseId);
+        $summary = $this->stockQueryService->summary($user, $selectedWarehouseId);
 
         if ($search !== '') {
             $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower($search));

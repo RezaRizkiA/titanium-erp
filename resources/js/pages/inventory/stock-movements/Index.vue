@@ -163,6 +163,10 @@ const referenceHref = (row: StockMovementRow): string | null => {
         return `/procurement/goods-receipts/${row.reference_id}`;
     }
 
+    if (row.reference_type === 'delivery_order' && can('delivery-orders.view')) {
+        return `/sales/delivery-orders/${row.reference_id}`;
+    }
+
     return null;
 };
 

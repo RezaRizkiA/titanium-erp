@@ -713,6 +713,149 @@ class StockLedgerServiceTest extends TestCase
         }
     }
 
+    public function test_delivery_order_out_uses_moving_average_and_cancel_in_allows_zero_unit_cost(): void
+    {
+        $this->assertSame('Delivery Order Out', StockMovementType::DeliveryOrderOut->label());
+        $this->assertFalse(StockMovementType::DeliveryOrderOut->isInbound());
+        $this->assertFalse(StockMovementType::DeliveryOrderOut->recalculatesMovingAverage());
+        $this->assertFalse(StockMovementType::DeliveryOrderOut->isCostReversalOutbound());
+
+        $this->assertSame('Delivery Order Cancel In', StockMovementType::DeliveryOrderCancelIn->label());
+        $this->assertTrue(StockMovementType::DeliveryOrderCancelIn->isInbound());
+        $this->assertTrue(StockMovementType::DeliveryOrderCancelIn->recalculatesMovingAverage());
+        $this->assertFalse(StockMovementType::DeliveryOrderCancelIn->isCostReversalOutbound());
+
+        $service = app(StockLedgerService::class);
+        $warehouse = Warehouse::factory()->create();
+        $product = Product::factory()->create(['sku' => 'ELK-DO-01']);
+        $actor = User::factory()->create();
+
+        // 1. OpeningStock +10 @ '0.00' -> qty=10, avg='0.00'
+        $service->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::OpeningStock,
+            quantityDelta: 10,
+            unitCost: '0.00',
+            referenceType: 'stock_opname',
+            referenceId: 1,
+            referenceNumber: 'OPN-20261228-0001',
+            actorId: $actor->id,
+        ));
+
+        // 2. DeliveryOrderOut -4 (unitCost=null, ref 'delivery_order') -> movement.unit_cost='0.00', qty=6, avg='0.00'
+        $doOut1 = $service->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::DeliveryOrderOut,
+            quantityDelta: -4,
+            unitCost: null,
+            referenceType: 'delivery_order',
+            referenceId: 101,
+            referenceNumber: 'DO-20261228-0001',
+            actorId: $actor->id,
+        ));
+
+        $this->assertSame(10, $doOut1->balance_before);
+        $this->assertSame(6, $doOut1->balance_after);
+        $this->assertSame('0.00', $doOut1->unit_cost);
+        $this->assertSame('0.00', $doOut1->average_cost_after);
+
+        // 3. DeliveryOrderCancelIn +4 with unitCost='0.00' -> succeeds (no LogicException!), qty=10, average_cost_after='0.00'
+        $doCancel1 = $service->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::DeliveryOrderCancelIn,
+            quantityDelta: 4,
+            unitCost: '0.00',
+            referenceType: 'delivery_order',
+            referenceId: 101,
+            referenceNumber: 'DO-20261228-0001',
+            actorId: $actor->id,
+        ));
+
+        $this->assertSame(6, $doCancel1->balance_before);
+        $this->assertSame(10, $doCancel1->balance_after);
+        $this->assertSame('0.00', $doCancel1->unit_cost);
+        $this->assertSame('0.00', $doCancel1->average_cost_after);
+
+        // 4. GoodsReceiptIn +10 @ '200000.00' -> qty=20, avg='100000.00'
+        $grIn = $service->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::GoodsReceiptIn,
+            quantityDelta: 10,
+            unitCost: '200000.00',
+            referenceType: 'goods_receipt',
+            referenceId: 201,
+            referenceNumber: 'GRN-20261228-0001',
+            actorId: $actor->id,
+        ));
+
+        $this->assertSame(20, $grIn->balance_after);
+        $this->assertSame('100000.00', $grIn->average_cost_after);
+
+        // 5. DeliveryOrderOut -5 -> movement.unit_cost='100000.00', qty=15, avg='100000.00'
+        $doOut2 = $service->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::DeliveryOrderOut,
+            quantityDelta: -5,
+            unitCost: null,
+            referenceType: 'delivery_order',
+            referenceId: 102,
+            referenceNumber: 'DO-20261228-0002',
+            actorId: $actor->id,
+        ));
+
+        $this->assertSame(15, $doOut2->balance_after);
+        $this->assertSame('100000.00', $doOut2->unit_cost);
+        $this->assertSame('100000.00', $doOut2->average_cost_after);
+
+        // 6. DeliveryOrderCancelIn +5 with unitCost='100000.00' -> qty=20, weighted avg='100000.00'
+        $doCancel2 = $service->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::DeliveryOrderCancelIn,
+            quantityDelta: 5,
+            unitCost: '100000.00',
+            referenceType: 'delivery_order',
+            referenceId: 102,
+            referenceNumber: 'DO-20261228-0002',
+            actorId: $actor->id,
+        ));
+
+        $this->assertSame(20, $doCancel2->balance_after);
+        $this->assertSame('100000.00', $doCancel2->unit_cost);
+        $this->assertSame('100000.00', $doCancel2->average_cost_after);
+
+        // 7. DeliveryOrderOut -25 (exceeds 20) -> throws ValidationException (422), qty remains 20
+        try {
+            $service->record(new StockLedgerEntryData(
+                warehouseId: $warehouse->id,
+                productId: $product->id,
+                movementType: StockMovementType::DeliveryOrderOut,
+                quantityDelta: -25,
+                unitCost: null,
+                referenceType: 'delivery_order',
+                referenceId: 103,
+                referenceNumber: 'DO-20261228-0003',
+                actorId: $actor->id,
+            ));
+
+            $this->fail('Expected ValidationException for insufficient stock on DeliveryOrderOut.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('stock', $e->errors());
+        }
+
+        $stock = InventoryStock::query()
+            ->where('warehouse_id', $warehouse->id)
+            ->where('product_id', $product->id)
+            ->firstOrFail();
+        $this->assertSame(20, $stock->qty_on_hand);
+        $this->assertSame('100000.00', $stock->average_cost);
+    }
+
     private function assertPostgresCheckViolation(string $constraintName, callable $probe): void
     {
         try {

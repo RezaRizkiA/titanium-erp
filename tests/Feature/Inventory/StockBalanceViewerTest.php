@@ -10,6 +10,7 @@ use App\Models\Role;
 use App\Models\Uom;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\Inventory\InventoryStockQueryService;
 use App\Services\Inventory\StockLedgerEntryData;
 use App\Services\Inventory\StockLedgerService;
 use Database\Seeders\RoleAndPermissionSeeder;
@@ -404,5 +405,131 @@ class StockBalanceViewerTest extends TestCase
         $this->actingAs($restrictedUser)
             ->get('/inventory/stocks')
             ->assertForbidden();
+    }
+
+    public function test_inventory_stock_query_service_matches_controller_summary_and_orders_attention_items(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $manager = User::factory()->create(['is_active' => true]);
+        $manager->assignRole(SystemRole::OperationalManager->value);
+
+        $category = Category::factory()->create(['code' => 'CAT-SVC', 'name' => 'Service Cat']);
+        $uom = Uom::factory()->create(['code' => 'PCS', 'name' => 'Pieces']);
+
+        $whA = Warehouse::factory()->create(['code' => 'WH-A', 'name' => 'Warehouse Alpha']);
+        $whB = Warehouse::factory()->create(['code' => 'WH-B', 'name' => 'Warehouse Beta']);
+
+        $skuLow = Product::factory()->create([
+            'sku' => 'SKU-1-LOW',
+            'name' => 'Low Stock Item',
+            'category_id' => $category->id,
+            'uom_id' => $uom->id,
+            'min_stock' => 10,
+        ]);
+        $skuOut = Product::factory()->create([
+            'sku' => 'SKU-2-OUT',
+            'name' => 'Out of Stock Item',
+            'category_id' => $category->id,
+            'uom_id' => $uom->id,
+            'min_stock' => 5,
+        ]);
+        $skuOk = Product::factory()->create([
+            'sku' => 'SKU-3-OK',
+            'name' => 'Healthy Stock Item',
+            'category_id' => $category->id,
+            'uom_id' => $uom->id,
+            'min_stock' => 5,
+        ]);
+
+        $ledger = app(StockLedgerService::class);
+        $ledger->recordMany([
+            new StockLedgerEntryData($whA->id, $skuLow->id, StockMovementType::OpeningStock, 4, '10000.00', 'stock_opname', 1, 'OPN-1', $manager->id),
+            new StockLedgerEntryData($whA->id, $skuOk->id, StockMovementType::OpeningStock, 20, '15000.00', 'stock_opname', 2, 'OPN-2', $manager->id),
+            new StockLedgerEntryData($whB->id, $skuLow->id, StockMovementType::OpeningStock, 8, '10000.00', 'stock_opname', 3, 'OPN-3', $manager->id),
+            new StockLedgerEntryData($whB->id, $skuOk->id, StockMovementType::OpeningStock, 12, '15000.00', 'stock_opname', 4, 'OPN-4', $manager->id),
+        ]);
+
+        $queryService = app(InventoryStockQueryService::class);
+        $managerSummary = $queryService->summary($manager);
+
+        $this->actingAs($manager)
+            ->get('/inventory/stocks')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('summary.total_valuation', $managerSummary['total_valuation'])
+                ->where('summary.low_stock_count', $managerSummary['low_stock_count'])
+                ->where('summary.out_of_stock_count', $managerSummary['out_of_stock_count'])
+            );
+
+        $this->assertSame([
+            'total_valuation' => '600000.00',
+            'low_stock_count' => 2,
+            'out_of_stock_count' => 2,
+        ], $managerSummary);
+
+        $whBSummary = $queryService->summary($manager, $whB->id);
+        $this->assertSame([
+            'total_valuation' => '260000.00',
+            'low_stock_count' => 1,
+            'out_of_stock_count' => 1,
+        ], $whBSummary);
+
+        // Attention items: out_of_stock first (WH-A SKU-2-OUT, WH-B SKU-2-OUT), then low_stock (WH-A SKU-1-LOW, WH-B SKU-1-LOW)
+        $attentionAll = $queryService->attentionItems($manager);
+        $this->assertCount(4, $attentionAll);
+        $this->assertSame([
+            ['warehouse_code' => 'WH-A', 'sku' => 'SKU-2-OUT', 'stock_status' => 'out_of_stock'],
+            ['warehouse_code' => 'WH-B', 'sku' => 'SKU-2-OUT', 'stock_status' => 'out_of_stock'],
+            ['warehouse_code' => 'WH-A', 'sku' => 'SKU-1-LOW', 'stock_status' => 'low_stock'],
+            ['warehouse_code' => 'WH-B', 'sku' => 'SKU-1-LOW', 'stock_status' => 'low_stock'],
+        ], array_map(
+            static fn (array $row): array => [
+                'warehouse_code' => $row['warehouse_code'],
+                'sku' => $row['sku'],
+                'stock_status' => $row['stock_status'],
+            ],
+            $attentionAll,
+        ));
+
+        $this->assertSame([
+            'warehouse_id' => $whA->id,
+            'warehouse_code' => 'WH-A',
+            'warehouse_name' => 'Warehouse Alpha',
+            'product_id' => $skuOut->id,
+            'sku' => 'SKU-2-OUT',
+            'product_name' => 'Out of Stock Item',
+            'uom_code' => 'PCS',
+            'qty_on_hand' => 0,
+            'min_stock' => 5,
+            'stock_status' => 'out_of_stock',
+        ], $attentionAll[0]);
+
+        $this->assertCount(2, $queryService->attentionItems($manager, 2));
+
+        // Warehouse scoping with has_all_warehouse_access = false
+        $whStaff = User::factory()->create([
+            'is_active' => true,
+            'has_all_warehouse_access' => false,
+        ]);
+        $whStaff->assignRole(SystemRole::Warehouse->value);
+        $whStaff->warehouses()->sync([$whB->id]);
+
+        $staffSummary = $queryService->summary($whStaff);
+        $this->assertSame($whBSummary, $staffSummary);
+
+        $staffAttention = $queryService->attentionItems($whStaff);
+        $this->assertCount(2, $staffAttention);
+        $this->assertSame([
+            ['warehouse_id' => $whB->id, 'sku' => 'SKU-2-OUT', 'stock_status' => 'out_of_stock'],
+            ['warehouse_id' => $whB->id, 'sku' => 'SKU-1-LOW', 'stock_status' => 'low_stock'],
+        ], array_map(
+            static fn (array $row): array => [
+                'warehouse_id' => $row['warehouse_id'],
+                'sku' => $row['sku'],
+                'stock_status' => $row['stock_status'],
+            ],
+            $staffAttention,
+        ));
     }
 }

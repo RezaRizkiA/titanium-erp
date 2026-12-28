@@ -12,6 +12,8 @@ enum StockMovementType: string
     case TransferCancelIn = 'transfer_cancel_in';
     case GoodsReceiptIn = 'goods_receipt_in';
     case GoodsReceiptCancelOut = 'goods_receipt_cancel_out';
+    case DeliveryOrderOut = 'delivery_order_out';
+    case DeliveryOrderCancelIn = 'delivery_order_cancel_in';
 
     public function label(): string
     {
@@ -24,6 +26,8 @@ enum StockMovementType: string
             self::TransferCancelIn => 'Transfer Cancel In',
             self::GoodsReceiptIn => 'Goods Receipt In',
             self::GoodsReceiptCancelOut => 'Goods Receipt Cancel Out',
+            self::DeliveryOrderOut => 'Delivery Order Out',
+            self::DeliveryOrderCancelIn => 'Delivery Order Cancel In',
         };
     }
 
@@ -34,10 +38,12 @@ enum StockMovementType: string
             self::AdjustmentIn,
             self::TransferIn,
             self::TransferCancelIn,
-            self::GoodsReceiptIn => true,
+            self::GoodsReceiptIn,
+            self::DeliveryOrderCancelIn => true,
             self::AdjustmentOut,
             self::TransferOut,
-            self::GoodsReceiptCancelOut => false,
+            self::GoodsReceiptCancelOut,
+            self::DeliveryOrderOut => false,
         };
     }
 
@@ -48,10 +54,12 @@ enum StockMovementType: string
             self::AdjustmentIn,
             self::TransferIn,
             self::TransferCancelIn,
-            self::GoodsReceiptIn => true,
+            self::GoodsReceiptIn,
+            self::DeliveryOrderCancelIn => true,
             self::AdjustmentOut,
             self::TransferOut,
-            self::GoodsReceiptCancelOut => false,
+            self::GoodsReceiptCancelOut,
+            self::DeliveryOrderOut => false,
         };
     }
 
@@ -65,7 +73,9 @@ enum StockMovementType: string
             self::TransferOut,
             self::TransferIn,
             self::TransferCancelIn,
-            self::GoodsReceiptIn => false,
+            self::GoodsReceiptIn,
+            self::DeliveryOrderOut,
+            self::DeliveryOrderCancelIn => false,
         };
     }
 }

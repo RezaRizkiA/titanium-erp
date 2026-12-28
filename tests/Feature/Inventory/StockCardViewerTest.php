@@ -479,4 +479,85 @@ class StockCardViewerTest extends TestCase
                 ->where('movements.data.1.reference_number', 'GRN-20261227-0077')
             );
     }
+
+    public function test_stock_card_returns_delivery_order_movement_types_and_reference_fields(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $manager = User::factory()->create(['name' => 'Maya Manager', 'is_active' => true]);
+        $manager->assignRole(SystemRole::OperationalManager->value);
+
+        $warehouse = Warehouse::factory()->create(['code' => 'WH-JKT-01', 'name' => 'Jakarta Central']);
+        $category = Category::factory()->create();
+        $uom = Uom::factory()->create(['code' => 'PCS', 'name' => 'Pieces']);
+        $product = Product::factory()->create([
+            'sku' => 'SKU-DO-01',
+            'name' => 'Industrial Contactor',
+            'category_id' => $category->id,
+            'uom_id' => $uom->id,
+        ]);
+
+        $ledger = app(StockLedgerService::class);
+        $ledger->recordMany([
+            new StockLedgerEntryData(
+                warehouseId: $warehouse->id,
+                productId: $product->id,
+                movementType: StockMovementType::OpeningStock,
+                quantityDelta: 15,
+                unitCost: '80000.00',
+                referenceType: 'stock_opname',
+                referenceId: 10,
+                referenceNumber: 'OPN-20261228-0010',
+                actorId: $manager->id,
+                occurredAt: CarbonImmutable::parse('2026-12-28 08:00:00'),
+            ),
+            new StockLedgerEntryData(
+                warehouseId: $warehouse->id,
+                productId: $product->id,
+                movementType: StockMovementType::DeliveryOrderOut,
+                quantityDelta: -5,
+                unitCost: null,
+                referenceType: 'delivery_order',
+                referenceId: 88,
+                referenceNumber: 'DO-20261228-0088',
+                actorId: $manager->id,
+                occurredAt: CarbonImmutable::parse('2026-12-28 09:00:00'),
+            ),
+            new StockLedgerEntryData(
+                warehouseId: $warehouse->id,
+                productId: $product->id,
+                movementType: StockMovementType::DeliveryOrderCancelIn,
+                quantityDelta: 5,
+                unitCost: '80000.00',
+                referenceType: 'delivery_order',
+                referenceId: 88,
+                referenceNumber: 'DO-20261228-0088',
+                actorId: $manager->id,
+                occurredAt: CarbonImmutable::parse('2026-12-28 10:00:00'),
+            ),
+        ]);
+
+        $this->actingAs($manager)
+            ->get('/inventory/stock-movements')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('inventory/stock-movements/Index')
+                ->has('movementTypes', count(StockMovementType::cases()))
+                ->where('movementTypes', fn ($types) => collect($types)->pluck('value')->contains(StockMovementType::DeliveryOrderOut->value)
+                    && collect($types)->pluck('value')->contains(StockMovementType::DeliveryOrderCancelIn->value))
+                ->has('movements.data', 3)
+                ->where('movements.data.0.movement_type', StockMovementType::DeliveryOrderCancelIn->value)
+                ->where('movements.data.0.movement_type_label', 'Delivery Order Cancel In')
+                ->where('movements.data.0.is_inbound', true)
+                ->where('movements.data.0.reference_type', 'delivery_order')
+                ->where('movements.data.0.reference_id', 88)
+                ->where('movements.data.0.reference_number', 'DO-20261228-0088')
+                ->where('movements.data.1.movement_type', StockMovementType::DeliveryOrderOut->value)
+                ->where('movements.data.1.movement_type_label', 'Delivery Order Out')
+                ->where('movements.data.1.is_inbound', false)
+                ->where('movements.data.1.reference_type', 'delivery_order')
+                ->where('movements.data.1.reference_id', 88)
+                ->where('movements.data.1.reference_number', 'DO-20261228-0088')
+            );
+    }
 }
