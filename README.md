@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/RezaRizkiA/titanium-erp/actions/workflows/tests.yml/badge.svg)](https://github.com/RezaRizkiA/titanium-erp/actions/workflows/tests.yml)
 [![Lint](https://github.com/RezaRizkiA/titanium-erp/actions/workflows/lint.yml/badge.svg)](https://github.com/RezaRizkiA/titanium-erp/actions/workflows/lint.yml)
-![PHP 8.2+](https://img.shields.io/badge/PHP-8.2%2B-777BB4?logo=php&logoColor=white)
+![PHP 8.5+](https://img.shields.io/badge/PHP-8.5%2B-777BB4?logo=php&logoColor=white)
 ![Laravel 12](https://img.shields.io/badge/Laravel-12-FF2D20?logo=laravel&logoColor=white)
 ![Vue 3](https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white)
 ![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16%2B-4169E1?logo=postgresql&logoColor=white)
@@ -209,7 +209,7 @@ Titanium ERP is designed as a **Single-Company Internal ERP** (non-SaaS): all op
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Backend** | PHP 8.2+ (`ext-bcmath`; CI runs on 8.4), Laravel 12, `spatie/laravel-permission` ^8.0, `spatie/laravel-activitylog` ^5.0, Inertia.js Laravel ^2.0, Ziggy ^2.4 |
+| **Backend** | PHP 8.5+ (`ext-bcmath`), Laravel 12, `spatie/laravel-permission` ^8.0, `spatie/laravel-activitylog` ^5.0, Inertia.js Laravel ^2.0, Ziggy ^2.4 |
 | **Database** | PostgreSQL 16+ |
 | **Frontend** | Vue 3.5 (`<script setup lang="ts">`), Inertia.js Vue 3 v2, TypeScript 5, Tailwind CSS 3.4, Radix-Vue, Lucide Vue Next, Vite 6 |
 | **Testing & Quality** | PHPUnit 11.5 (against PostgreSQL), `vue-tsc`, Laravel Pint, ESLint, Prettier, GitHub Actions CI |
@@ -290,7 +290,7 @@ tests/Feature/
 ## Getting Started
 
 ### Prerequisites
-- PHP 8.2+ with `pdo_pgsql`, `bcmath`, `gd` (with WebP support), and `fileinfo` extensions
+- PHP 8.5+ with `pdo_pgsql`, `bcmath`, `gd` (with WebP support), and `fileinfo` extensions
 - Composer 2+
 - Node.js 20+ & npm
 - PostgreSQL 16+

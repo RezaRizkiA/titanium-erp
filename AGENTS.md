@@ -64,7 +64,7 @@ Build **strictly one module at a time** (PRD Spec $\rightarrow$ Implementation P
   - **Never** log plaintext or hashed `password` or `remember_token` values in `properties`.
 
 ## 5. Tech Stack & Verification Commands
-- **Backend:** PHP 8.2+, Laravel 12, PostgreSQL).
+- **Backend:** PHP 8.5+, Laravel 12, PostgreSQL.
 - **Frontend:** Inertia.js v2 (`@inertiajs/vue3`), Vue 3 (`<script setup lang="ts">`), TypeScript, Tailwind CSS v3, Radix-Vue components (`resources/js/components/ui/*`), Lucide icons, Ziggy `route()`.
 - **Testing Framework:** **PHPUnit 11.5** (`class FooTest extends Tests\TestCase` with `RefreshDatabase`) — **do not** write Pest closure tests (`pestphp/pest` is not installed, despite the leftover `tests/Pest.php` stub).
 - **Commands:**
