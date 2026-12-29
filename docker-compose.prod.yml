@@ -38,7 +38,10 @@ services:
 
   app:
     container_name: titanium_erp_app
-    build: .
+    build:
+      context: .
+      args:
+        VITE_APP_NAME: "${APP_NAME:-Titanium ERP}"
     ports:
       - "127.0.0.1:${APP_PORT:-8090}:8080"
     env_file: .env
@@ -58,7 +61,10 @@ services:
 
   scheduler:
     container_name: titanium_erp_scheduler
-    build: .
+    build:
+      context: .
+      args:
+        VITE_APP_NAME: "${APP_NAME:-Titanium ERP}"
     command: ["php", "artisan", "schedule:work"]
     env_file: .env
     volumes:

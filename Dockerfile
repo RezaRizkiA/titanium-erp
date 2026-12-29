@@ -19,6 +19,8 @@ COPY vite.config.ts tsconfig.json tailwind.config.js ./
 COPY resources/ ./resources/
 COPY public/ ./public/
 COPY --from=vendor /app/vendor/tightenco/ziggy ./vendor/tightenco/ziggy
+ARG VITE_APP_NAME="Titanium ERP"
+ENV VITE_APP_NAME="${VITE_APP_NAME}"
 RUN npm run build
 
 FROM dunglas/frankenphp:1-php8.5-alpine AS runtime
