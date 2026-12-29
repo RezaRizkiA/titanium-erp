@@ -102,7 +102,7 @@ const submit = () => {
             <div class="mb-2.5 flex items-center justify-between gap-2">
                 <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Quick-Fill Demo Accounts</h2>
             </div>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div class="grid grid-cols-1 gap-2">
                 <button
                     v-for="account in demoAccounts"
                     :key="account.email"
@@ -115,7 +115,7 @@ const submit = () => {
                     <span class="truncate font-mono text-[11px] text-muted-foreground" :title="account.email">{{ account.email }}</span>
                     <span
                         v-if="account.note"
-                        class="mt-0.5 inline-block max-w-full truncate rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                        class="mt-0.5 inline-block max-w-full self-start truncate rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
                         :title="account.note"
                     >
                         {{ account.note }}

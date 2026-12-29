@@ -9,6 +9,8 @@ public/build
 public/storage
 storage/logs/*
 storage/framework/*
+storage/app/public/*
+!storage/app/public/.gitignore
 bootstrap/cache/*.php
 tests
 docs

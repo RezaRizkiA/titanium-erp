@@ -74,7 +74,11 @@ class ResetDemoEnvironment extends Command
                 return self::FAILURE;
             }
 
-            Storage::disk('public')->deleteDirectory('company-logos');
+            if (Storage::disk('public')->deleteDirectory('company-logos') === false) {
+                $this->error('Failed to clear uploaded company logos directory.');
+
+                return self::FAILURE;
+            }
 
             $exitCode = Artisan::call('migrate:fresh', [
                 '--force' => true,
@@ -87,8 +91,17 @@ class ResetDemoEnvironment extends Command
                 return self::FAILURE;
             }
 
-            Artisan::call('permission:cache-reset');
-            Artisan::call('cache:clear');
+            if (Artisan::call('permission:cache-reset') !== self::SUCCESS) {
+                $this->error('Failed to reset permission cache.');
+
+                return self::FAILURE;
+            }
+
+            if (Artisan::call('cache:clear') !== self::SUCCESS) {
+                $this->error('Failed to clear application cache.');
+
+                return self::FAILURE;
+            }
 
             $this->info('Demo environment reset completed at '.now()->toIso8601String().'.');
 

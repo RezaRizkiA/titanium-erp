@@ -5,6 +5,7 @@ namespace Tests\Feature\Core;
 use App\Models\User;
 use Illuminate\Console\Command;
 use Illuminate\Console\Scheduling\Schedule as ConsoleSchedule;
+use Illuminate\Contracts\Filesystem\Filesystem as FilesystemContract;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\Artisan;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
 use Tests\TestCase;
 
 class DemoResetCommandTest extends TestCase
@@ -116,6 +118,30 @@ class DemoResetCommandTest extends TestCase
         } finally {
             flock($lockHandle, LOCK_UN);
             fclose($lockHandle);
+            User::query()->where('email', $sentinelEmail)->delete();
+        }
+    }
+
+    public function test_demo_reset_fails_when_company_logos_directory_cannot_be_deleted(): void
+    {
+        $sentinelEmail = $this->ensureMigratedWithSentinel();
+        config(['demo.enabled' => true]);
+
+        $disk = Mockery::mock(FilesystemContract::class);
+        $disk->shouldReceive('deleteDirectory')
+            ->once()
+            ->with('company-logos')
+            ->andReturn(false);
+
+        Storage::set('public', $disk);
+
+        try {
+            $this->artisan('demo:reset')
+                ->expectsOutput('Failed to clear uploaded company logos directory.')
+                ->assertExitCode(Command::FAILURE);
+
+            $this->assertTrue(User::query()->where('email', $sentinelEmail)->exists());
+        } finally {
             User::query()->where('email', $sentinelEmail)->delete();
         }
     }

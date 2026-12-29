@@ -182,7 +182,7 @@ cd /home/al/app_laravel/titanium-erp
 docker compose -f docker-compose.prod.yml exec app php artisan demo:reset
 ```
 
-Command ini menolak berjalan apabila `DEMO_MODE=false`, dan dilindungi tiga lapis lock (`storage/framework/demo-reset.lock` via `flock`, PostgreSQL advisory lock `titanium:demo-reset`, serta Laravel `Cache::lock`) agar eksekusi manual dan terjadwal tidak pernah bertabrakan.
+Command ini menolak berjalan apabila `DEMO_MODE=false`, dan dilindungi tiga lapis lock agar eksekusi manual dan terjadwal tidak pernah bertabrakan: `storage/framework/demo-reset.lock` (`flock`) bersifat lokal di dalam container (karena `/app/storage/framework` tidak di-share antara `titanium_erp_app` dan `titanium_erp_scheduler`), sedangkan PostgreSQL `pg_try_advisory_lock` (`titanium:demo-reset`) serta lapis sekunder `Cache::lock` berbasis database menyerialisasi eksekusi lintas container.
 
 ### 5.3 Melihat Log & Status
 
@@ -219,4 +219,4 @@ Untuk menghapus Titanium ERP sepenuhnya tanpa menyentuh aplikasi saudara, runtim
    ```bash
    rm -rf /home/al/app_laravel/titanium-erp
    ```
-   Terakhir, hapus `A record` `erp` di panel DNS Hostinger. Jika ingin menghapus image Docker lokal bekas Titanium ERP, jalankan `docker image rm <image-id>` secara spesifik (jangan menjalankan `docker system prune`).
+   Terakhir, hapus `A record` `erp` di panel DNS Hostinger. Jika ingin menghapus image Docker lokal bekas Titanium ERP, periksa dulu sebelum menghapus folder proyek dengan `docker compose -f docker-compose.prod.yml images`, lalu hapus kedua tag hasil build Compose secara spesifik: `docker image rm titanium-erp-app titanium-erp-scheduler` (jangan menjalankan `docker system prune`).
