@@ -6,19 +6,32 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import AuthBase from '@/layouts/AuthLayout.vue';
+import type { DemoAccountOption } from '@/types';
 import { Head, useForm } from '@inertiajs/vue3';
 import { LoaderCircle } from 'lucide-vue-next';
 
-defineProps<{
-    status?: string;
-    canResetPassword: boolean;
-}>();
+withDefaults(
+    defineProps<{
+        status?: string;
+        canResetPassword: boolean;
+        demoAccounts?: DemoAccountOption[];
+    }>(),
+    {
+        demoAccounts: () => [],
+    },
+);
 
 const form = useForm({
     email: '',
     password: '',
     remember: false,
 });
+
+const fillDemoAccount = (account: DemoAccountOption) => {
+    form.email = account.email;
+    form.password = account.password;
+    form.clearErrors();
+};
 
 const submit = () => {
     form.post(route('login'), {
@@ -84,5 +97,31 @@ const submit = () => {
                 </Button>
             </div>
         </form>
+
+        <div v-if="demoAccounts.length > 0" class="rounded-lg border border-border bg-card p-3.5 shadow-sm">
+            <div class="mb-2.5 flex items-center justify-between gap-2">
+                <h2 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Quick-Fill Demo Accounts</h2>
+            </div>
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                    v-for="account in demoAccounts"
+                    :key="account.email"
+                    type="button"
+                    @click="fillDemoAccount(account)"
+                    class="flex min-w-0 flex-col gap-1 rounded-md border border-border bg-background p-2.5 text-left transition-colors hover:border-sky-300 hover:bg-sky-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:border-sky-800 dark:hover:bg-sky-950/30"
+                >
+                    <span class="truncate text-xs font-medium text-foreground" :title="account.label">{{ account.label }}</span>
+                    <span class="truncate text-[11px] font-medium text-sky-700 dark:text-sky-300" :title="account.role">{{ account.role }}</span>
+                    <span class="truncate font-mono text-[11px] text-muted-foreground" :title="account.email">{{ account.email }}</span>
+                    <span
+                        v-if="account.note"
+                        class="mt-0.5 inline-block max-w-full truncate rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                        :title="account.note"
+                    >
+                        {{ account.note }}
+                    </span>
+                </button>
+            </div>
+        </div>
     </AuthBase>
 </template>

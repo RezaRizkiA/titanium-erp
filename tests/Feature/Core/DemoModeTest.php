@@ -10,6 +10,7 @@ use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class DemoModeTest extends TestCase
@@ -497,5 +498,59 @@ class DemoModeTest extends TestCase
             ->assertSessionHasNoErrors();
 
         $this->assertFalse($visitor->fresh()->is_active);
+    }
+
+    public function test_login_and_dashboard_do_not_expose_demo_metadata_when_disabled(): void
+    {
+        ['users' => $users] = $this->seedDemoAccounts();
+        config(['demo.enabled' => false]);
+
+        $this->get('/login')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('auth/Login')
+                ->has('demoAccounts', 0)
+                ->where('demo', ['enabled' => false])
+                ->missing('demo.reset_time')
+                ->missing('demo.reset_timezone')
+            );
+
+        $this->actingAs($users['admin@titanium-erp.test'])
+            ->get('/dashboard')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('demo', ['enabled' => false])
+                ->missing('demo.reset_time')
+                ->missing('demo.reset_timezone')
+            );
+    }
+
+    public function test_login_and_dashboard_expose_demo_metadata_when_enabled(): void
+    {
+        ['users' => $users] = $this->seedDemoAccounts();
+        config([
+            'demo.enabled' => true,
+            'demo.reset_time' => '03:00',
+            'demo.reset_timezone' => 'Asia/Jakarta',
+        ]);
+
+        $this->get('/login')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('auth/Login')
+                ->has('demoAccounts', 8)
+                ->where('demo.enabled', true)
+            );
+
+        $this->actingAs($users['admin@titanium-erp.test'])
+            ->get('/dashboard')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('demo', [
+                    'enabled' => true,
+                    'reset_time' => '03:00',
+                    'reset_timezone' => 'Asia/Jakarta',
+                ])
+            );
     }
 }

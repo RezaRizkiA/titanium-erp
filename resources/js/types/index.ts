@@ -20,6 +20,20 @@ export interface CompanyBranding {
     currency_code: string;
 }
 
+export interface DemoConfig {
+    enabled: boolean;
+    reset_time?: string;
+    reset_timezone?: string;
+}
+
+export interface DemoAccountOption {
+    label: string;
+    role: string;
+    email: string;
+    password: string;
+    note: string;
+}
+
 export interface BreadcrumbItem {
     title: string;
     href: string;
@@ -37,6 +51,7 @@ export interface SharedData extends PageProps {
     quote: { message: string; author: string };
     company: CompanyBranding;
     auth: Auth;
+    demo: DemoConfig;
     flash: {
         success: string | null;
         error: string | null;

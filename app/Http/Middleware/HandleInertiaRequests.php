@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Enums\SystemRole;
 use App\Models\CompanyProfile;
+use App\Support\DemoMode;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -82,6 +83,15 @@ class HandleInertiaRequests extends Middleware
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
             ],
+            'demo' => DemoMode::isEnabled()
+                ? [
+                    'enabled' => true,
+                    'reset_time' => (string) config('demo.reset_time', '03:00'),
+                    'reset_timezone' => (string) config('demo.reset_timezone', 'Asia/Jakarta'),
+                ]
+                : [
+                    'enabled' => false,
+                ],
         ];
     }
 }
