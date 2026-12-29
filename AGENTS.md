@@ -45,6 +45,10 @@ Build **strictly one module at a time** (PRD Spec $\rightarrow$ Implementation P
 - **Resuming Work:** Always check `docs/specs/` and the active plan in `docs/plans/` ( plus GitHub Issues/PRs) first. Execute unchecked tasks (`- [ ]`) in order and mark them `- [x]` as each task's tests and commit succeed.
 - **New Modules / Major Features:** Never jump straight into coding. Run `superpowers:brainstorming` to write & get approval on the module's PRD/Design Spec, then `superpowers:writing-plans` to decompose into TDD tasks.
 - **TDD Task Cycle:** Write failing PHPUnit test $\rightarrow$ run test to confirm failure $\rightarrow$ write minimal idiomatic implementation $\rightarrow$ run tests/typecheck to confirm green $\rightarrow$ commit cleanly.
+- **Git & Push Workflow (GitLab Primary → GitHub Mirror):**
+  - `origin` is GitLab (`rezariski.akbar/titanium-erp`, Private — VPS deploy source); `github` is mirrored one-way from GitLab protected branches. Do not push directly to `github` or edit `main` on GitHub web (prevents mirror divergence).
+  - **Never push directly to `main`** (`main` is protected on GitLab with direct push & force-push disabled; merging into `main` is the VPS deploy and GitHub mirror gate).
+  - Daily flow: branch off `main` (`git checkout -b feat/<slug>` or `fix/<slug>`) → commit cleanly → `git push -u origin <branch>` → open a Merge Request (`glab mr create --fill`) → merge into `main` only after verification passes.
 
 ## 4. Architecture & ERP Domain Invariants
 - **Directory Structure:** Standard Laravel 12 directories grouped cleanly by domain (`app/Enums`, `app/Models`, `app/Support`, `app/Http/Controllers/Admin`, `app/Http/Requests/Admin`, `routes/admin.php`, `resources/js/pages/admin/*`) — do **not** split into external `Modules/` packages.
