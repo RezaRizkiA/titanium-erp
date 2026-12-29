@@ -5,7 +5,7 @@
 ![PHP 8.5+](https://img.shields.io/badge/PHP-8.5%2B-777BB4?logo=php&logoColor=white)
 ![Laravel 12](https://img.shields.io/badge/Laravel-12-FF2D20?logo=laravel&logoColor=white)
 ![Vue 3](https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white)
-![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16%2B-4169E1?logo=postgresql&logoColor=white)
+![PostgreSQL 19+](https://img.shields.io/badge/PostgreSQL-19%2B-4169E1?logo=postgresql&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
 A production-grade portfolio and reference **internal ERP system** modeling **PT Titanium Jaya Distribusi**, a B2B wholesale/trading distribution company operating multiple warehouses.
@@ -210,7 +210,7 @@ Titanium ERP is designed as a **Single-Company Internal ERP** (non-SaaS): all op
 | Layer | Technologies |
 | :--- | :--- |
 | **Backend** | PHP 8.5+ (`ext-bcmath`), Laravel 12, `spatie/laravel-permission` ^8.0, `spatie/laravel-activitylog` ^5.0, Inertia.js Laravel ^2.0, Ziggy ^2.4 |
-| **Database** | PostgreSQL 16+ |
+| **Database** | PostgreSQL 19+ |
 | **Frontend** | Vue 3.5 (`<script setup lang="ts">`), Inertia.js Vue 3 v2, TypeScript 5, Tailwind CSS 3.4, Radix-Vue, Lucide Vue Next, Vite 6 |
 | **Testing & Quality** | PHPUnit 11.5 (against PostgreSQL), `vue-tsc`, Laravel Pint, ESLint, Prettier, GitHub Actions CI |
 
@@ -292,8 +292,8 @@ tests/Feature/
 ### Prerequisites
 - PHP 8.5+ with `pdo_pgsql`, `bcmath`, `gd` (with WebP support), and `fileinfo` extensions
 - Composer 2+
-- Node.js 20+ & npm
-- PostgreSQL 16+
+- Node.js 26+ & npm
+- PostgreSQL 19+
 
 ### Local Setup
 
@@ -368,7 +368,7 @@ tests/Feature/
 
 ## Testing, Code Quality & CI
 
-PHPUnit runs against **PostgreSQL** (`titanium_erp_testing`, configured in `phpunit.xml`). GitHub Actions runs tests (`.github/workflows/tests.yml` with `postgres:16`) and linting (`.github/workflows/lint.yml`) on every push and pull request to `main` and `develop`.
+PHPUnit runs against **PostgreSQL** (`titanium_erp_testing`, configured in `phpunit.xml`). GitHub Actions runs tests (`.github/workflows/tests.yml` with `postgres:19`) and linting (`.github/workflows/lint.yml`) on every push and pull request to `main` and `develop`.
 
 ```bash
 # Backend test suite (PHPUnit 11.5 on PostgreSQL)
