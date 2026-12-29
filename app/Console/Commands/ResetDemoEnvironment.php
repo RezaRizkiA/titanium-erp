@@ -6,6 +6,8 @@ use App\Support\DemoMode;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 
 class ResetDemoEnvironment extends Command
@@ -32,15 +34,46 @@ class ResetDemoEnvironment extends Command
             return self::FAILURE;
         }
 
-        $lock = Cache::lock('titanium:demo-reset', 300);
+        $lockPath = storage_path('framework/demo-reset.lock');
+        File::ensureDirectoryExists(dirname($lockPath));
 
-        if (! $lock->get()) {
+        $lockHandle = fopen($lockPath, 'c+');
+
+        if ($lockHandle === false || ! flock($lockHandle, LOCK_EX | LOCK_NB)) {
+            if (is_resource($lockHandle)) {
+                fclose($lockHandle);
+            }
+
             $this->warn('Another demo:reset process is already running.');
 
             return self::FAILURE;
         }
 
+        $pgLockAcquired = false;
+        $cacheLock = null;
+        $cacheLockAcquired = false;
+
         try {
+            if (DB::getDriverName() === 'pgsql') {
+                $result = DB::selectOne('SELECT pg_try_advisory_lock(hashtext(?)) AS locked', ['titanium:demo-reset']);
+                $pgLockAcquired = (bool) ($result->locked ?? false);
+
+                if (! $pgLockAcquired) {
+                    $this->warn('Another demo:reset process is already running.');
+
+                    return self::FAILURE;
+                }
+            }
+
+            $cacheLock = Cache::lock('titanium:demo-reset', 300);
+            $cacheLockAcquired = $cacheLock->get();
+
+            if (! $cacheLockAcquired) {
+                $this->warn('Another demo:reset process is already running.');
+
+                return self::FAILURE;
+            }
+
             Storage::disk('public')->deleteDirectory('company-logos');
 
             $exitCode = Artisan::call('migrate:fresh', [
@@ -61,10 +94,22 @@ class ResetDemoEnvironment extends Command
 
             return self::SUCCESS;
         } finally {
-            try {
-                $lock->release();
-            } catch (\Throwable) {
+            if ($cacheLockAcquired && $cacheLock !== null) {
+                try {
+                    $cacheLock->release();
+                } catch (\Throwable) {
+                }
             }
+
+            if ($pgLockAcquired) {
+                try {
+                    DB::selectOne('SELECT pg_advisory_unlock(hashtext(?))', ['titanium:demo-reset']);
+                } catch (\Throwable) {
+                }
+            }
+
+            flock($lockHandle, LOCK_UN);
+            fclose($lockHandle);
         }
     }
 }

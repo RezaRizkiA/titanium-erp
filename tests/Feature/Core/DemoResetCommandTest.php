@@ -9,7 +9,9 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -32,25 +34,48 @@ class DemoResetCommandTest extends TestCase
 
     protected function tearDown(): void
     {
+        @unlink(storage_path('framework/demo-reset.lock'));
         Storage::forgetDisk('public');
         (new Filesystem)->deleteDirectory($this->tempPublicDiskPath);
 
         parent::tearDown();
     }
 
+    private function ensureMigratedWithSentinel(): string
+    {
+        if (! Schema::hasTable('users')) {
+            Artisan::call('migrate:fresh', ['--force' => true]);
+            RefreshDatabaseState::$migrated = false;
+        }
+
+        $sentinelEmail = 'sentinel@titanium-erp.test';
+
+        User::query()->where('email', $sentinelEmail)->delete();
+        User::factory()->create(['email' => $sentinelEmail]);
+
+        return $sentinelEmail;
+    }
+
     public function test_demo_reset_refuses_to_run_when_demo_mode_is_disabled(): void
     {
+        $sentinelEmail = $this->ensureMigratedWithSentinel();
         config(['demo.enabled' => false]);
         Storage::disk('public')->put('company-logos/custom.png', 'img');
 
-        $this->artisan('demo:reset')
-            ->assertExitCode(Command::FAILURE);
+        try {
+            $this->artisan('demo:reset')
+                ->assertExitCode(Command::FAILURE);
 
-        $this->assertTrue(Storage::disk('public')->exists('company-logos/custom.png'));
+            $this->assertTrue(Storage::disk('public')->exists('company-logos/custom.png'));
+            $this->assertTrue(User::query()->where('email', $sentinelEmail)->exists());
+        } finally {
+            User::query()->where('email', $sentinelEmail)->delete();
+        }
     }
 
     public function test_demo_reset_exits_safely_when_lock_is_already_held(): void
     {
+        $sentinelEmail = $this->ensureMigratedWithSentinel();
         config(['demo.enabled' => true]);
         Storage::disk('public')->put('company-logos/custom.png', 'img');
 
@@ -62,13 +87,42 @@ class DemoResetCommandTest extends TestCase
                 ->assertExitCode(Command::FAILURE);
 
             $this->assertTrue(Storage::disk('public')->exists('company-logos/custom.png'));
+            $this->assertTrue(User::query()->where('email', $sentinelEmail)->exists());
         } finally {
             $lock->release();
+            User::query()->where('email', $sentinelEmail)->delete();
+        }
+    }
+
+    public function test_demo_reset_exits_safely_when_file_lock_is_already_held(): void
+    {
+        $sentinelEmail = $this->ensureMigratedWithSentinel();
+        config(['demo.enabled' => true]);
+        Storage::disk('public')->put('company-logos/custom.png', 'img');
+
+        $lockPath = storage_path('framework/demo-reset.lock');
+        File::ensureDirectoryExists(dirname($lockPath));
+
+        $lockHandle = fopen($lockPath, 'c+');
+        $this->assertIsResource($lockHandle);
+        $this->assertTrue(flock($lockHandle, LOCK_EX | LOCK_NB));
+
+        try {
+            $this->artisan('demo:reset')
+                ->assertExitCode(Command::FAILURE);
+
+            $this->assertTrue(Storage::disk('public')->exists('company-logos/custom.png'));
+            $this->assertTrue(User::query()->where('email', $sentinelEmail)->exists());
+        } finally {
+            flock($lockHandle, LOCK_UN);
+            fclose($lockHandle);
+            User::query()->where('email', $sentinelEmail)->delete();
         }
     }
 
     public function test_demo_reset_clears_uploaded_logos_and_rebuilds_seed_data_when_enabled(): void
     {
+        $sentinelEmail = $this->ensureMigratedWithSentinel();
         config(['demo.enabled' => true]);
         Storage::disk('public')->put('company-logos/custom.png', 'img');
 
@@ -77,13 +131,20 @@ class DemoResetCommandTest extends TestCase
                 ->assertExitCode(Command::SUCCESS);
 
             $this->assertFalse(Storage::disk('public')->exists('company-logos/custom.png'));
+            $this->assertFalse(User::query()->where('email', $sentinelEmail)->exists());
             $this->assertTrue(
                 User::query()->where('email', 'admin@titanium-erp.test')->exists(),
             );
 
-            $lock = Cache::lock('titanium:demo-reset', 10);
-            $this->assertTrue($lock->get());
-            $lock->release();
+            $cacheLock = Cache::lock('titanium:demo-reset', 10);
+            $this->assertTrue($cacheLock->get());
+            $cacheLock->release();
+
+            $fileLockHandle = fopen(storage_path('framework/demo-reset.lock'), 'c+');
+            $this->assertIsResource($fileLockHandle);
+            $this->assertTrue(flock($fileLockHandle, LOCK_EX | LOCK_NB));
+            flock($fileLockHandle, LOCK_UN);
+            fclose($fileLockHandle);
         } finally {
             Artisan::call('migrate:fresh', ['--force' => true]);
             RefreshDatabaseState::$migrated = false;
