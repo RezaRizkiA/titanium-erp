@@ -1,0 +1,76 @@
+name: titanium-erp
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+networks:
+  titanium_erp_net:
+
+volumes:
+  titanium_erp_pgdata:
+  titanium_erp_storage:
+
+services:
+  db:
+    container_name: titanium_erp_db
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-titanium_erp}
+      POSTGRES_USER: ${DB_USERNAME:-titanium_erp}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - titanium_erp_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: 512m
+    cpus: 0.50
+    restart: unless-stopped
+    networks:
+      - titanium_erp_net
+    logging: *default-logging
+
+  app:
+    container_name: titanium_erp_app
+    build: .
+    ports:
+      - "127.0.0.1:${APP_PORT:-8090}:8080"
+    env_file: .env
+    environment:
+      PORT: "8080"
+    volumes:
+      - titanium_erp_storage:/app/storage/app/public
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 512m
+    cpus: 0.75
+    restart: unless-stopped
+    networks:
+      - titanium_erp_net
+    logging: *default-logging
+
+  scheduler:
+    container_name: titanium_erp_scheduler
+    build: .
+    command: ["php", "artisan", "schedule:work"]
+    env_file: .env
+    volumes:
+      - titanium_erp_storage:/app/storage/app/public
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    mem_limit: 128m
+    cpus: 0.25
+    restart: unless-stopped
+    networks:
+      - titanium_erp_net
+    logging: *default-logging

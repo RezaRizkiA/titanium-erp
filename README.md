@@ -10,7 +10,7 @@
 
 A production-grade portfolio and reference **internal ERP system** modeling **PT Titanium Jaya Distribusi**, a B2B wholesale/trading distribution company operating multiple warehouses.
 
-[Overview](#overview) • [Roadmap](#5-module-mvp-roadmap) • [Features](#implemented-features) • [Tech Stack](#tech-stack) • [Architecture](#project-architecture--key-invariants) • [Getting Started](#getting-started) • [Demo Accounts](#demo-accounts--quick-walkthrough) • [Testing & CI](#testing-code-quality--ci)
+[Overview](#overview) • [Live Demo](#live-demo) • [Roadmap](#5-module-mvp-roadmap) • [Features](#implemented-features) • [Tech Stack](#tech-stack) • [System Architecture](#system-architecture) • [Getting Started](#getting-started) • [Docker Deployment](#production-docker-deployment) • [Demo Accounts](#demo-accounts--quick-walkthrough) • [Testing & CI](#testing-code-quality--ci)
 
 ---
 
@@ -23,6 +23,33 @@ Titanium ERP is designed as a **Single-Company Internal ERP** (non-SaaS): all op
 - HR & Payroll management
 - Full double-entry General Ledger accounting (MVP tracks operational AP/AR and inventory valuation only)
 - Retail barcode POS cashier screens
+
+---
+
+## Live Demo
+
+Explore the live portfolio showcase at **[https://erp.rezarizkiakbar.my.id](https://erp.rezarizkiakbar.my.id)**.
+
+- **Quick-Fill Login:** Use the **Quick-Fill Demo Accounts** panel on `/login` to populate any of the 8 seeded role accounts transparently before signing in (see [Demo Accounts](#demo-accounts--quick-walkthrough)).
+- **Demo Mode Guardrails:** Visitors can freely test Procurement, Inventory, Sales, Executive Dashboard, Master Data, Role Matrix changes, and creating new staff accounts. The 8 seeded demo accounts are protected against destructive edits (`email`, `role`, warehouse scope, password changes, deactivation, and SMTP password resets return `422`).
+- **Automatic Daily Reset:** Uploaded demo logos and database changes reset automatically every day at **`03:00 Asia/Jakarta`** via `php artisan demo:reset`.
+- **Standard Internal ERP Mode:** When `DEMO_MODE=false`, the exact same codebase runs as a standard internal ERP with zero demo banners, zero quick-fill payloads, and all guardrails disabled.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    Browser["Browser (HTTPS)"] --> Nginx["Host Nginx + Certbot (TLS)"]
+    Nginx -->|"proxy_pass 127.0.0.1:8090"| App["FrankenPHP Container (titanium_erp_app)"]
+    App -->|"titanium_erp_net"| DB["PostgreSQL 19 Container (titanium_erp_db)"]
+    Scheduler["Scheduler Container (schedule:work)"] -->|"titanium_erp_net"| DB
+```
+
+- **Zero-Blast-Radius Isolation:** `docker-compose.prod.yml` isolates all containers on `titanium_erp_net`, binds the web container strictly to `127.0.0.1:${APP_PORT:-8090}:8080`, never exposes PostgreSQL to the host, caps RAM (`1,152 MiB`) and CPU (`1.50 vCPU`), and rotates container logs (`json-file`, `10m × 3`).
+- **Reverse-Proxy & Healthcheck Hardening:** `TRUSTED_PROXIES` preserves real client IP addresses in Forensic Audit Logs and recognizes HTTPS behind Nginx, `URL::forceScheme('https')` prevents mixed-content URLs, and `/up` verifies live PostgreSQL connectivity (`SELECT 1`).
+- **Classic PHP Mode:** FrankenPHP runs in classic PHP mode (no Octane worker state leakage across requests) with built-in PHP 8.5 OPcache enabled.
 
 ---
 
@@ -339,6 +366,27 @@ tests/Feature/
 
 ---
 
+## Production Docker Deployment
+
+Titanium ERP ships a 3-stage FrankenPHP production image (`Dockerfile`) and an isolated Docker Compose stack (`docker-compose.prod.yml`):
+
+- **Stage 1 (`vendor`):** `composer:2` installs `--no-dev` optimized autoloader dependencies.
+- **Stage 2 (`assets`):** `node:26-alpine` runs `npm ci && npm run build` for Vue 3 / Vite production assets.
+- **Stage 3 (`runtime`):** `dunglas/frankenphp:1-php8.5-alpine` with `pdo_pgsql`, `bcmath`, `gd`, `pcntl`, and built-in PHP 8.5 OPcache. Listens on `$PORT` (default `8080`) for portability across shared VPS Docker hosts and PaaS platforms (Railway/Render).
+
+Validate the Compose configuration against the production template:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production.example config --quiet
+```
+
+For full step-by-step instructions covering shared-VPS isolation rules, `.env` hardening, first boot, Hostinger DNS, Nginx vhost setup, Certbot SSL, routine updates, manual `demo:reset`, and clean uninstall:
+
+- [Shared-VPS Docker Deployment Playbook](docs/deployment/vps-shared-deployment.md) *(Bahasa Indonesia)*
+- [Nginx Vhost Template (`erp.rezarizkiakbar.my.id`)](docs/deployment/nginx-erp.rezarizkiakbar.my.id.conf)
+
+---
+
 ## Demo Accounts & Quick Walkthrough
 
 `DatabaseSeeder` is idempotent and provisions **PT Titanium Jaya Distribusi** (`IDR`), all 6 system roles with **70 permissions**, 8 demo accounts (all with initial password **`password`**), realistic B2B master data (**3 warehouses**, **5 categories**, **5 UoMs**, **10 products**, **4 suppliers**, and **5 customers**), seeded **Inventory** records via `InventorySeeder` (Opening Stocks for `WH-JKT-01` & `WH-SBY-01` including `Out of Stock` `PPE-KIT-STD` and `Low Stock` `LUB-GRS-EP2` / `PPE-HLM-IND`, 3 Inter-Warehouse Stock Transfers `TRF-20261227-0001` Received / `TRF-20261227-0002` Shipped In-Transit / `TRF-20261227-0003` Draft, and 2 Periodic Stock Opnames `OPN-20261227-0003` Approved / `OPN-20261227-0004` Pending Approval), seeded **Procurement** records via `ProcurementSeeder` (6 Purchase Orders across `Received`, `Partially Received`, `Approved`, `Pending Approval`, `Closed Short`, and `Draft`; Goods Receipts including an unbilled Surabaya GR for 3-way match demo; `Paid`, overdue `Partially Paid`, and `Unpaid` Supplier Invoices; and AP Payments), and seeded **Sales** records via `SalesSeeder` spanning 3 months (7 Sales Orders across `Delivered` + `Paid` in T-2 months, `Partially Delivered` + overdue `Partially Paid` + unbilled DO in T-1 month, `Delivered` + `Unpaid` in current month, `Pending Credit Approval` triggered by overdue AR, COD `Confirmed` ready to deliver, `Closed Short` with an unbilled posted DO demonstrating `unbilled_closed_so`, and `Draft`):
@@ -396,6 +444,8 @@ npm run format:check
 - [Module 3 PRD & Design Specification](docs/specs/2026-12-27-module-3-inventory-design.md) *(Bahasa Indonesia)*
 - [Module 4 PRD & Design Specification](docs/specs/2026-12-27-module-4-procurement-design.md) *(Bahasa Indonesia)*
 - [Module 5 PRD & Design Specification](docs/specs/2026-12-28-module-5-sales-dashboard-design.md) *(Bahasa Indonesia)*
+- [Production Live Demo & Docker Deployment PRD Spec](docs/specs/2026-12-29-production-live-demo-design.md) *(Bahasa Indonesia)*
+- [Shared-VPS Docker Deployment Playbook](docs/deployment/vps-shared-deployment.md) *(Bahasa Indonesia)*
 - [Agent Guidelines & Domain Invariants](AGENTS.md)
 
 ## License
