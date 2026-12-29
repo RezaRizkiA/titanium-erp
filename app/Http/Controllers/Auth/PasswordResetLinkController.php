@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\DemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
@@ -35,6 +36,13 @@ class PasswordResetLinkController extends Controller
         ]);
 
         $email = mb_strtolower(trim($validated['email']));
+
+        if (DemoMode::isProtectedEmail($email)) {
+            throw ValidationException::withMessages([
+                'email' => DemoMode::guardMessage(),
+            ]);
+        }
+
         $user = User::where('email', $email)->first();
 
         if ($user && ! $user->is_active) {

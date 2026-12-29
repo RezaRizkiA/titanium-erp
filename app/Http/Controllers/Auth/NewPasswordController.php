@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\AuditLogger;
+use App\Support\DemoMode;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -43,6 +44,13 @@ class NewPasswordController extends Controller
         ]);
 
         $email = mb_strtolower(trim($validated['email']));
+
+        if (DemoMode::isProtectedEmail($email)) {
+            throw ValidationException::withMessages([
+                'email' => DemoMode::guardMessage(),
+            ]);
+        }
+
         $user = User::where('email', $email)->first();
 
         if ($user && ! $user->is_active) {

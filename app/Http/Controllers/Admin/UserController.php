@@ -11,6 +11,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Support\AuditLogger;
+use App\Support\DemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -271,6 +272,26 @@ class UserController extends Controller
                 currentTargetWarehouseIds: $oldWarehouseIds,
             );
 
+            if (DemoMode::isProtectedUser($lockedUser)) {
+                $errors = [];
+
+                if (mb_strtolower(trim($lockedUser->email)) !== mb_strtolower(trim($validated['email']))) {
+                    $errors['email'] = DemoMode::guardMessage();
+                }
+
+                if ($currentRole !== $validated['role']) {
+                    $errors['role'] = DemoMode::guardMessage();
+                }
+
+                if ($oldAllAccess !== $nextAllAccess || $this->sortedIds($oldWarehouseIds) !== $this->sortedIds($nextWarehouseIds)) {
+                    $errors['warehouse_ids'] = DemoMode::guardMessage();
+                }
+
+                if ($errors !== []) {
+                    throw ValidationException::withMessages($errors);
+                }
+            }
+
             if (
                 $lockedUser->is_active
                 && $currentRole === SystemRole::SuperAdmin->value
@@ -352,6 +373,12 @@ class UserController extends Controller
             $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $lockedUser);
             $this->abortUnlessCanManageWarehouseScope($request->user(), false, [], target: $lockedUser, validateNextScope: false);
 
+            if (DemoMode::isProtectedUser($lockedUser)) {
+                throw ValidationException::withMessages([
+                    'status' => DemoMode::guardMessage(),
+                ]);
+            }
+
             if ($lockedUser->is_active && $request->user()?->is($lockedUser)) {
                 throw ValidationException::withMessages([
                     'status' => 'You cannot deactivate your own account.',
@@ -394,6 +421,12 @@ class UserController extends Controller
 
             $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $lockedUser);
             $this->abortUnlessCanManageWarehouseScope($request->user(), false, [], target: $lockedUser, validateNextScope: false);
+
+            if (DemoMode::isProtectedUser($lockedUser)) {
+                throw ValidationException::withMessages([
+                    'password' => DemoMode::guardMessage(),
+                ]);
+            }
 
             $lockedUser->forceFill([
                 'password' => $request->validated('password'),
@@ -525,6 +558,18 @@ class UserController extends Controller
             ->pluck('code')
             ->values()
             ->all();
+    }
+
+    /**
+     * @param  list<int>  $ids
+     * @return list<int>
+     */
+    private function sortedIds(array $ids): array
+    {
+        $sorted = array_values(array_unique(array_map('intval', $ids)));
+        sort($sorted);
+
+        return $sorted;
     }
 
     private function activeSuperAdminCount(): int
