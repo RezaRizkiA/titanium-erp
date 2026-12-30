@@ -8,9 +8,11 @@ use App\Http\Requests\Master\UpdateProductRequest;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Uom;
+use App\Support\DemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -90,7 +92,26 @@ class ProductController extends Controller
 
     public function store(StoreProductRequest $request): RedirectResponse
     {
-        Product::query()->create($request->validated());
+        $validated = $request->validated();
+        $limit = DemoMode::quotaLimit('products');
+
+        if ($limit !== null) {
+            DB::transaction(function () use ($validated, $limit): void {
+                if (DB::getDriverName() === 'pgsql') {
+                    DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['demo-quota:products']);
+                }
+
+                if (Product::query()->count() >= $limit) {
+                    throw ValidationException::withMessages([
+                        'sku' => DemoMode::quotaExceededMessage('products', $limit),
+                    ]);
+                }
+
+                Product::query()->create($validated);
+            });
+        } else {
+            Product::query()->create($validated);
+        }
 
         return redirect()->route('master.products.index')
             ->with('success', 'Product created successfully.');
@@ -98,7 +119,22 @@ class ProductController extends Controller
 
     public function update(UpdateProductRequest $request, Product $product): RedirectResponse
     {
-        $product->update($request->validated());
+        $validated = $request->validated();
+
+        DB::transaction(function () use ($product, $validated): void {
+            $lockedProduct = Product::query()->whereKey($product->id)->lockForUpdate()->firstOrFail();
+
+            if (
+                DemoMode::isProtectedMasterCode('products', $lockedProduct->sku)
+                && mb_strtoupper(trim($lockedProduct->sku)) !== mb_strtoupper(trim((string) $validated['sku']))
+            ) {
+                throw ValidationException::withMessages([
+                    'sku' => DemoMode::PROTECTED_MASTER_CODE_MESSAGE,
+                ]);
+            }
+
+            $lockedProduct->update($validated);
+        });
 
         return redirect()->route('master.products.index')
             ->with('success', 'Product updated successfully.');
@@ -107,7 +143,26 @@ class ProductController extends Controller
     public function toggleStatus(Product $product): RedirectResponse
     {
         $nextState = DB::transaction(function () use ($product): bool {
+            if (DemoMode::isEnabled() && DB::getDriverName() === 'pgsql') {
+                DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['demo-active:products']);
+            }
+
             $lockedProduct = Product::query()->whereKey($product->id)->lockForUpdate()->firstOrFail();
+
+            if (DemoMode::isEnabled() && $lockedProduct->is_active) {
+                if (DemoMode::isProtectedMasterCode('products', $lockedProduct->sku)) {
+                    throw ValidationException::withMessages([
+                        'status' => DemoMode::PROTECTED_MASTER_DEACTIVATE_MESSAGE,
+                    ]);
+                }
+
+                if (Product::query()->where('is_active', true)->orderBy('id')->limit(2)->lockForUpdate()->get(['id'])->count() <= 1) {
+                    throw ValidationException::withMessages([
+                        'status' => DemoMode::lastActiveMessage('product'),
+                    ]);
+                }
+            }
+
             $nextState = ! $lockedProduct->is_active;
             $lockedProduct->update(['is_active' => $nextState]);
 

@@ -10,6 +10,7 @@ use App\Http\Requests\Admin\UpdateRoleRequest;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\AuditLogger;
+use App\Support\DemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -122,6 +123,12 @@ class RoleController extends Controller
             if ($lockedRole->is_system && $validated['name'] !== $lockedRole->name) {
                 throw ValidationException::withMessages([
                     'name' => 'System roles cannot be renamed.',
+                ]);
+            }
+
+            if (DemoMode::isEnabled() && $lockedRole->is_system) {
+                throw ValidationException::withMessages([
+                    'permissions' => DemoMode::SYSTEM_ROLE_LOCKED_MESSAGE,
                 ]);
             }
 

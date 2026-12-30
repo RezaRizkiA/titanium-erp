@@ -333,6 +333,18 @@ class UserController extends Controller
             if (DemoMode::isProtectedUser($lockedUser)) {
                 $errors = [];
 
+                if (trim((string) $lockedUser->name) !== trim((string) $validated['name'])) {
+                    $errors['name'] = DemoMode::guardMessage();
+                }
+
+                if (trim((string) ($lockedUser->phone ?? '')) !== trim((string) ($validated['phone'] ?? ''))) {
+                    $errors['phone'] = DemoMode::guardMessage();
+                }
+
+                if (trim((string) ($lockedUser->position ?? '')) !== trim((string) ($validated['position'] ?? ''))) {
+                    $errors['position'] = DemoMode::guardMessage();
+                }
+
                 if (mb_strtolower(trim($lockedUser->email)) !== mb_strtolower(trim($validated['email']))) {
                     $errors['email'] = DemoMode::guardMessage();
                 }

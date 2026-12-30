@@ -33,6 +33,10 @@ class AppServiceProvider extends ServiceProvider
     {
         AuditLogger::bootForensicTap();
 
+        if (DemoMode::isEnabled()) {
+            config(['mail.default' => 'log']);
+        }
+
         Gate::before(function (User $user, string $ability): ?bool {
             return $user->hasRole(SystemRole::SuperAdmin->value) ? true : null;
         });

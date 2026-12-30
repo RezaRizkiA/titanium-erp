@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Master\StoreSupplierRequest;
 use App\Http\Requests\Master\UpdateSupplierRequest;
 use App\Models\Supplier;
+use App\Support\DemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -67,7 +69,22 @@ class SupplierController extends Controller
 
     public function update(UpdateSupplierRequest $request, Supplier $supplier): RedirectResponse
     {
-        $supplier->update($request->validated());
+        $validated = $request->validated();
+
+        DB::transaction(function () use ($supplier, $validated): void {
+            $lockedSupplier = Supplier::query()->whereKey($supplier->id)->lockForUpdate()->firstOrFail();
+
+            if (
+                DemoMode::isProtectedMasterCode('suppliers', $lockedSupplier->code)
+                && mb_strtoupper(trim($lockedSupplier->code)) !== mb_strtoupper(trim((string) $validated['code']))
+            ) {
+                throw ValidationException::withMessages([
+                    'code' => DemoMode::PROTECTED_MASTER_CODE_MESSAGE,
+                ]);
+            }
+
+            $lockedSupplier->update($validated);
+        });
 
         return redirect()->route('master.suppliers.index')
             ->with('success', 'Supplier updated successfully.');
@@ -76,7 +93,26 @@ class SupplierController extends Controller
     public function toggleStatus(Supplier $supplier): RedirectResponse
     {
         $nextState = DB::transaction(function () use ($supplier): bool {
+            if (DemoMode::isEnabled() && DB::getDriverName() === 'pgsql') {
+                DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['demo-active:suppliers']);
+            }
+
             $lockedSupplier = Supplier::query()->whereKey($supplier->id)->lockForUpdate()->firstOrFail();
+
+            if (DemoMode::isEnabled() && $lockedSupplier->is_active) {
+                if (DemoMode::isProtectedMasterCode('suppliers', $lockedSupplier->code)) {
+                    throw ValidationException::withMessages([
+                        'status' => DemoMode::PROTECTED_MASTER_DEACTIVATE_MESSAGE,
+                    ]);
+                }
+
+                if (Supplier::query()->where('is_active', true)->orderBy('id')->limit(2)->lockForUpdate()->get(['id'])->count() <= 1) {
+                    throw ValidationException::withMessages([
+                        'status' => DemoMode::lastActiveMessage('supplier'),
+                    ]);
+                }
+            }
+
             $nextState = ! $lockedSupplier->is_active;
             $lockedSupplier->update(['is_active' => $nextState]);
 

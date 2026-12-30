@@ -88,7 +88,7 @@ class StoreStockTransferRequest extends FormRequest
                 $activeWarehouseRule,
             ],
             'notes' => ['nullable', 'string', 'max:1000'],
-            'items' => ['required', 'array', 'min:1'],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.product_id' => ['bail', 'required', 'integer', 'distinct', $activeProductRule],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:2147483647'],
             'items.*.notes' => ['nullable', 'string', 'max:255'],

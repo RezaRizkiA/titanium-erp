@@ -79,7 +79,16 @@ class AuditLogController extends Controller
             });
 
         $users = User::query()
+            ->whereIn(
+                'id',
+                Activity::query()
+                    ->where('causer_type', User::class)
+                    ->whereNotNull('causer_id')
+                    ->select('causer_id')
+                    ->distinct(),
+            )
             ->orderBy('name')
+            ->limit(200)
             ->get(['id', 'name'])
             ->map(fn (User $user): array => [
                 'id' => $user->id,

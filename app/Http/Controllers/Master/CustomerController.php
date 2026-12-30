@@ -9,10 +9,12 @@ use App\Http\Requests\Master\UpdateCustomerCreditTermsRequest;
 use App\Http\Requests\Master\UpdateCustomerRequest;
 use App\Models\Customer;
 use App\Support\AuditLogger;
+use App\Support\DemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -97,7 +99,22 @@ class CustomerController extends Controller
 
     public function update(UpdateCustomerRequest $request, Customer $customer): RedirectResponse
     {
-        $customer->update(Arr::only($request->validated(), self::BASIC_PROFILE_FIELDS));
+        $payload = Arr::only($request->validated(), self::BASIC_PROFILE_FIELDS);
+
+        DB::transaction(function () use ($customer, $payload): void {
+            $lockedCustomer = Customer::query()->whereKey($customer->id)->lockForUpdate()->firstOrFail();
+
+            if (
+                DemoMode::isProtectedMasterCode('customers', $lockedCustomer->code)
+                && mb_strtoupper(trim($lockedCustomer->code)) !== mb_strtoupper(trim((string) $payload['code']))
+            ) {
+                throw ValidationException::withMessages([
+                    'code' => DemoMode::PROTECTED_MASTER_CODE_MESSAGE,
+                ]);
+            }
+
+            $lockedCustomer->update($payload);
+        });
 
         return redirect()->route('master.customers.index')
             ->with('success', 'Customer updated successfully.');
@@ -106,7 +123,26 @@ class CustomerController extends Controller
     public function toggleStatus(Customer $customer): RedirectResponse
     {
         $nextState = DB::transaction(function () use ($customer): bool {
+            if (DemoMode::isEnabled() && DB::getDriverName() === 'pgsql') {
+                DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['demo-active:customers']);
+            }
+
             $lockedCustomer = Customer::query()->whereKey($customer->id)->lockForUpdate()->firstOrFail();
+
+            if (DemoMode::isEnabled() && $lockedCustomer->is_active) {
+                if (DemoMode::isProtectedMasterCode('customers', $lockedCustomer->code)) {
+                    throw ValidationException::withMessages([
+                        'status' => DemoMode::PROTECTED_MASTER_DEACTIVATE_MESSAGE,
+                    ]);
+                }
+
+                if (Customer::query()->where('is_active', true)->orderBy('id')->limit(2)->lockForUpdate()->get(['id'])->count() <= 1) {
+                    throw ValidationException::withMessages([
+                        'status' => DemoMode::lastActiveMessage('customer'),
+                    ]);
+                }
+            }
+
             $nextState = ! $lockedCustomer->is_active;
             $lockedCustomer->update(['is_active' => $nextState]);
 

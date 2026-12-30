@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Master\StoreWarehouseRequest;
 use App\Http\Requests\Master\UpdateWarehouseRequest;
 use App\Models\Warehouse;
+use App\Support\DemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -57,7 +59,26 @@ class WarehouseController extends Controller
     {
         abort_unless($request->user()?->hasAllWarehouseAccess(), 403, 'Only users with all-warehouse access can create warehouses.');
 
-        Warehouse::query()->create($request->validated());
+        $validated = $request->validated();
+        $limit = DemoMode::quotaLimit('warehouses');
+
+        if ($limit !== null) {
+            DB::transaction(function () use ($validated, $limit): void {
+                if (DB::getDriverName() === 'pgsql') {
+                    DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['demo-quota:warehouses']);
+                }
+
+                if (Warehouse::query()->count() >= $limit) {
+                    throw ValidationException::withMessages([
+                        'code' => DemoMode::quotaExceededMessage('warehouses', $limit),
+                    ]);
+                }
+
+                Warehouse::query()->create($validated);
+            });
+        } else {
+            Warehouse::query()->create($validated);
+        }
 
         return redirect()->route('master.warehouses.index')
             ->with('success', 'Warehouse created successfully.');
@@ -67,7 +88,22 @@ class WarehouseController extends Controller
     {
         abort_unless($request->user()?->canAccessWarehouse($warehouse), 403, 'You do not have access to this warehouse.');
 
-        $warehouse->update($request->validated());
+        $validated = $request->validated();
+
+        DB::transaction(function () use ($warehouse, $validated): void {
+            $lockedWarehouse = Warehouse::query()->whereKey($warehouse->id)->lockForUpdate()->firstOrFail();
+
+            if (
+                DemoMode::isProtectedMasterCode('warehouses', $lockedWarehouse->code)
+                && mb_strtoupper(trim($lockedWarehouse->code)) !== mb_strtoupper(trim((string) $validated['code']))
+            ) {
+                throw ValidationException::withMessages([
+                    'code' => DemoMode::PROTECTED_MASTER_CODE_MESSAGE,
+                ]);
+            }
+
+            $lockedWarehouse->update($validated);
+        });
 
         return redirect()->route('master.warehouses.index')
             ->with('success', 'Warehouse updated successfully.');
@@ -78,7 +114,26 @@ class WarehouseController extends Controller
         abort_unless($request->user()?->canAccessWarehouse($warehouse), 403, 'You do not have access to this warehouse.');
 
         $nextState = DB::transaction(function () use ($warehouse): bool {
+            if (DemoMode::isEnabled() && DB::getDriverName() === 'pgsql') {
+                DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['demo-active:warehouses']);
+            }
+
             $lockedWarehouse = Warehouse::query()->whereKey($warehouse->id)->lockForUpdate()->firstOrFail();
+
+            if (DemoMode::isEnabled() && $lockedWarehouse->is_active) {
+                if (DemoMode::isProtectedMasterCode('warehouses', $lockedWarehouse->code)) {
+                    throw ValidationException::withMessages([
+                        'status' => DemoMode::PROTECTED_MASTER_DEACTIVATE_MESSAGE,
+                    ]);
+                }
+
+                if (Warehouse::query()->where('is_active', true)->orderBy('id')->limit(2)->lockForUpdate()->get(['id'])->count() <= 1) {
+                    throw ValidationException::withMessages([
+                        'status' => DemoMode::lastActiveMessage('warehouse'),
+                    ]);
+                }
+            }
+
             $nextState = ! $lockedWarehouse->is_active;
             $lockedWarehouse->update(['is_active' => $nextState]);
 

@@ -6,6 +6,7 @@ use App\Enums\SystemPermission;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateCompanyProfileRequest;
 use App\Models\CompanyProfile;
+use App\Support\DemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -38,6 +39,12 @@ class CompanyProfileController extends Controller
 
     public function update(UpdateCompanyProfileRequest $request): RedirectResponse
     {
+        if (DemoMode::isEnabled()) {
+            throw ValidationException::withMessages([
+                'name' => DemoMode::COMPANY_PROFILE_LOCKED_MESSAGE,
+            ]);
+        }
+
         $validated = $request->validated();
         CompanyProfile::current();
 
@@ -92,6 +99,12 @@ class CompanyProfileController extends Controller
 
     public function destroyLogo(): RedirectResponse
     {
+        if (DemoMode::isEnabled()) {
+            throw ValidationException::withMessages([
+                'logo' => DemoMode::COMPANY_PROFILE_LOCKED_MESSAGE,
+            ]);
+        }
+
         CompanyProfile::current();
         $previousLogoPath = null;
 

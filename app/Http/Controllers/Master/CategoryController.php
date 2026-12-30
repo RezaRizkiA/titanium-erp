@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Master\StoreCategoryRequest;
 use App\Http\Requests\Master\UpdateCategoryRequest;
 use App\Models\Category;
+use App\Support\DemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -61,7 +63,22 @@ class CategoryController extends Controller
 
     public function update(UpdateCategoryRequest $request, Category $category): RedirectResponse
     {
-        $category->update($request->validated());
+        $validated = $request->validated();
+
+        DB::transaction(function () use ($category, $validated): void {
+            $lockedCategory = Category::query()->whereKey($category->id)->lockForUpdate()->firstOrFail();
+
+            if (
+                DemoMode::isProtectedMasterCode('categories', $lockedCategory->code)
+                && mb_strtoupper(trim($lockedCategory->code)) !== mb_strtoupper(trim((string) $validated['code']))
+            ) {
+                throw ValidationException::withMessages([
+                    'code' => DemoMode::PROTECTED_MASTER_CODE_MESSAGE,
+                ]);
+            }
+
+            $lockedCategory->update($validated);
+        });
 
         return redirect()->route('master.categories.index')
             ->with('success', 'Category updated successfully.');
@@ -70,7 +87,26 @@ class CategoryController extends Controller
     public function toggleStatus(Category $category): RedirectResponse
     {
         $nextState = DB::transaction(function () use ($category): bool {
+            if (DemoMode::isEnabled() && DB::getDriverName() === 'pgsql') {
+                DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['demo-active:categories']);
+            }
+
             $lockedCategory = Category::query()->whereKey($category->id)->lockForUpdate()->firstOrFail();
+
+            if (DemoMode::isEnabled() && $lockedCategory->is_active) {
+                if (DemoMode::isProtectedMasterCode('categories', $lockedCategory->code)) {
+                    throw ValidationException::withMessages([
+                        'status' => DemoMode::PROTECTED_MASTER_DEACTIVATE_MESSAGE,
+                    ]);
+                }
+
+                if (Category::query()->where('is_active', true)->orderBy('id')->limit(2)->lockForUpdate()->get(['id'])->count() <= 1) {
+                    throw ValidationException::withMessages([
+                        'status' => DemoMode::lastActiveMessage('category'),
+                    ]);
+                }
+            }
+
             $nextState = ! $lockedCategory->is_active;
             $lockedCategory->update(['is_active' => $nextState]);
 
