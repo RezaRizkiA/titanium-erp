@@ -1,6 +1,9 @@
 {
 	auto_https off
-	frankenphp
+	frankenphp {
+		num_threads {$FRANKENPHP_NUM_THREADS:4}
+		max_threads {$FRANKENPHP_MAX_THREADS:8}
+	}
 }
 
 :{$PORT:8080} {

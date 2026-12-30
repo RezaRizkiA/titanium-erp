@@ -2,9 +2,11 @@
 
 namespace App\Console\Commands;
 
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Support\DemoMode;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -131,6 +133,8 @@ class ResetDemoEnvironment extends Command
 
                 return self::FAILURE;
             }
+
+            Cache::forget(HandleInertiaRequests::COMPANY_PROFILE_CACHE_KEY);
 
             $this->info('Demo environment reset completed at '.now()->toIso8601String().'.');
 

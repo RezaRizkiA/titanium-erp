@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\SystemPermission;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Requests\Admin\UpdateCompanyProfileRequest;
 use App\Models\CompanyProfile;
 use App\Support\DemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -93,6 +95,8 @@ class CompanyProfileController extends Controller
             });
         }
 
+        Cache::forget(HandleInertiaRequests::COMPANY_PROFILE_CACHE_KEY);
+
         return redirect()->route('admin.company-profile.edit')
             ->with('success', 'Company profile updated successfully.');
     }
@@ -120,6 +124,8 @@ class CompanyProfileController extends Controller
         if ($previousLogoPath !== null) {
             Storage::disk('public')->delete($previousLogoPath);
         }
+
+        Cache::forget(HandleInertiaRequests::COMPANY_PROFILE_CACHE_KEY);
 
         return redirect()->route('admin.company-profile.edit')
             ->with('success', 'Company logo removed successfully.');
