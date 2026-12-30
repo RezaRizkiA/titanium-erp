@@ -8,6 +8,7 @@ use App\Http\Requests\Master\UpdateWarehouseRequest;
 use App\Models\Warehouse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -76,8 +77,13 @@ class WarehouseController extends Controller
     {
         abort_unless($request->user()?->canAccessWarehouse($warehouse), 403, 'You do not have access to this warehouse.');
 
-        $nextState = ! $warehouse->is_active;
-        $warehouse->update(['is_active' => $nextState]);
+        $nextState = DB::transaction(function () use ($warehouse): bool {
+            $lockedWarehouse = Warehouse::query()->whereKey($warehouse->id)->lockForUpdate()->firstOrFail();
+            $nextState = ! $lockedWarehouse->is_active;
+            $lockedWarehouse->update(['is_active' => $nextState]);
+
+            return $nextState;
+        });
 
         return redirect()->route('master.warehouses.index')
             ->with('success', $nextState ? 'Warehouse activated.' : 'Warehouse deactivated.');

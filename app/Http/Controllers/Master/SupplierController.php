@@ -8,6 +8,7 @@ use App\Http\Requests\Master\UpdateSupplierRequest;
 use App\Models\Supplier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -74,8 +75,13 @@ class SupplierController extends Controller
 
     public function toggleStatus(Supplier $supplier): RedirectResponse
     {
-        $nextState = ! $supplier->is_active;
-        $supplier->update(['is_active' => $nextState]);
+        $nextState = DB::transaction(function () use ($supplier): bool {
+            $lockedSupplier = Supplier::query()->whereKey($supplier->id)->lockForUpdate()->firstOrFail();
+            $nextState = ! $lockedSupplier->is_active;
+            $lockedSupplier->update(['is_active' => $nextState]);
+
+            return $nextState;
+        });
 
         return redirect()->route('master.suppliers.index')
             ->with('success', $nextState ? 'Supplier activated.' : 'Supplier deactivated.');

@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\Uom;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -105,8 +106,13 @@ class ProductController extends Controller
 
     public function toggleStatus(Product $product): RedirectResponse
     {
-        $nextState = ! $product->is_active;
-        $product->update(['is_active' => $nextState]);
+        $nextState = DB::transaction(function () use ($product): bool {
+            $lockedProduct = Product::query()->whereKey($product->id)->lockForUpdate()->firstOrFail();
+            $nextState = ! $lockedProduct->is_active;
+            $lockedProduct->update(['is_active' => $nextState]);
+
+            return $nextState;
+        });
 
         return redirect()->route('master.products.index')
             ->with('success', $nextState ? 'Product activated.' : 'Product deactivated.');

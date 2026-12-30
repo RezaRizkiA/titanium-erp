@@ -8,6 +8,7 @@ use App\Http\Requests\Master\UpdateCategoryRequest;
 use App\Models\Category;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -68,8 +69,13 @@ class CategoryController extends Controller
 
     public function toggleStatus(Category $category): RedirectResponse
     {
-        $nextState = ! $category->is_active;
-        $category->update(['is_active' => $nextState]);
+        $nextState = DB::transaction(function () use ($category): bool {
+            $lockedCategory = Category::query()->whereKey($category->id)->lockForUpdate()->firstOrFail();
+            $nextState = ! $lockedCategory->is_active;
+            $lockedCategory->update(['is_active' => $nextState]);
+
+            return $nextState;
+        });
 
         return redirect()->route('master.categories.index')
             ->with('success', $nextState ? 'Category activated.' : 'Category deactivated.');

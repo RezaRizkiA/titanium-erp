@@ -105,8 +105,13 @@ class CustomerController extends Controller
 
     public function toggleStatus(Customer $customer): RedirectResponse
     {
-        $nextState = ! $customer->is_active;
-        $customer->update(['is_active' => $nextState]);
+        $nextState = DB::transaction(function () use ($customer): bool {
+            $lockedCustomer = Customer::query()->whereKey($customer->id)->lockForUpdate()->firstOrFail();
+            $nextState = ! $lockedCustomer->is_active;
+            $lockedCustomer->update(['is_active' => $nextState]);
+
+            return $nextState;
+        });
 
         return redirect()->route('master.customers.index')
             ->with('success', $nextState ? 'Customer activated.' : 'Customer deactivated.');

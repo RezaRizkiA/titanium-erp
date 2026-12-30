@@ -8,6 +8,7 @@ use App\Http\Requests\Master\UpdateUomRequest;
 use App\Models\Uom;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -67,8 +68,13 @@ class UomController extends Controller
 
     public function toggleStatus(Uom $uom): RedirectResponse
     {
-        $nextState = ! $uom->is_active;
-        $uom->update(['is_active' => $nextState]);
+        $nextState = DB::transaction(function () use ($uom): bool {
+            $lockedUom = Uom::query()->whereKey($uom->id)->lockForUpdate()->firstOrFail();
+            $nextState = ! $lockedUom->is_active;
+            $lockedUom->update(['is_active' => $nextState]);
+
+            return $nextState;
+        });
 
         return redirect()->route('master.uoms.index')
             ->with('success', $nextState ? 'Unit of measure activated.' : 'Unit of measure deactivated.');
