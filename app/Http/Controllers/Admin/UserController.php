@@ -15,6 +15,7 @@ use App\Support\DemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -431,7 +432,14 @@ class UserController extends Controller
             $lockedUser->forceFill([
                 'password' => $request->validated('password'),
                 'must_change_password' => true,
+                'remember_token' => Str::random(60),
             ])->save();
+
+            if (config('session.driver') === 'database') {
+                DB::table(config('session.table', 'sessions'))
+                    ->where('user_id', $lockedUser->id)
+                    ->delete();
+            }
 
             AuditLogger::record(
                 logName: 'User',
