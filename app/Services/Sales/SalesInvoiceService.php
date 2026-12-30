@@ -45,7 +45,7 @@ class SalesInvoiceService
                 $this->assertSalesOrderInvoicable($so);
 
                 $doIds = $this->normalizeDeliveryOrderIds($data['delivery_order_ids'] ?? []);
-                $this->assertDeliveryOrdersBelongToSalesOrderWithoutLock($so, $doIds);
+                $this->assertDeliveryOrdersBelongToSalesOrderWithoutLock($actor, $so, $doIds);
                 $lockedDos = $this->lockDeliveryOrdersByIds((int) $so->id, $doIds);
 
                 $this->assertDeliveryOrdersClaimable($so, $doIds, $lockedDos, null);
@@ -130,7 +130,7 @@ class SalesInvoiceService
 
                 $existingDoIds = $this->fetchAttachedDeliveryOrderIds((int) $invoice->id);
                 $newDoIds = $this->normalizeDeliveryOrderIds($data['delivery_order_ids'] ?? []);
-                $this->assertDeliveryOrdersBelongToSalesOrderWithoutLock($so, $newDoIds);
+                $this->assertDeliveryOrdersBelongToSalesOrderWithoutLock($actor, $so, $newDoIds);
                 $unionDoIds = array_values(array_unique(array_merge($existingDoIds, $newDoIds)));
                 sort($unionDoIds);
 
@@ -706,12 +706,21 @@ class SalesInvoiceService
     /**
      * @param  list<int>  $doIds
      */
-    private function assertDeliveryOrdersBelongToSalesOrderWithoutLock(SalesOrder $so, array $doIds): void
+    private function assertDeliveryOrdersBelongToSalesOrderWithoutLock(User $actor, SalesOrder $so, array $doIds): void
     {
         $rows = DeliveryOrder::query()
             ->whereIn('id', $doIds)
-            ->get(['id', 'sales_order_id', 'delivery_number'])
+            ->get(['id', 'sales_order_id', 'warehouse_id', 'delivery_number'])
             ->keyBy('id');
+
+        if (! $actor->hasAllWarehouseAccess()) {
+            $accessibleIds = $actor->accessibleWarehouseIds() ?? [];
+            $hasOutOfScope = $rows->contains(
+                static fn (DeliveryOrder $row): bool => ! in_array((int) $row->warehouse_id, $accessibleIds, true),
+            );
+
+            abort_if($hasOutOfScope, 403, 'You do not have access to one or more selected delivery orders.');
+        }
 
         foreach ($doIds as $doId) {
             $row = $rows->get($doId);

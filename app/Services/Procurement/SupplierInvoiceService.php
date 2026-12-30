@@ -41,7 +41,7 @@ class SupplierInvoiceService
                 $poItems = $this->lockPurchaseOrderItems($po);
 
                 $grIds = $this->normalizeGoodsReceiptIds($data['goods_receipt_ids'] ?? []);
-                $this->assertGoodsReceiptsBelongToPurchaseOrderWithoutLock($po, $grIds);
+                $this->assertGoodsReceiptsBelongToPurchaseOrderWithoutLock($actor, $po, $grIds);
                 $lockedGrs = $this->lockGoodsReceiptsByIds((int) $po->id, $grIds);
 
                 $this->assertGoodsReceiptsMatchable($po, $grIds, $lockedGrs, null);
@@ -125,7 +125,7 @@ class SupplierInvoiceService
 
                 $existingGrIds = $this->fetchAttachedGoodsReceiptIds((int) $invoice->id);
                 $newGrIds = $this->normalizeGoodsReceiptIds($data['goods_receipt_ids'] ?? []);
-                $this->assertGoodsReceiptsBelongToPurchaseOrderWithoutLock($po, $newGrIds);
+                $this->assertGoodsReceiptsBelongToPurchaseOrderWithoutLock($actor, $po, $newGrIds);
                 $unionGrIds = array_values(array_unique(array_merge($existingGrIds, $newGrIds)));
                 sort($unionGrIds);
 
@@ -629,7 +629,7 @@ class SupplierInvoiceService
      *
      * @param  list<int>  $grIds
      */
-    private function assertGoodsReceiptsBelongToPurchaseOrderWithoutLock(PurchaseOrder $po, array $grIds): void
+    private function assertGoodsReceiptsBelongToPurchaseOrderWithoutLock(User $actor, PurchaseOrder $po, array $grIds): void
     {
         if ($grIds === []) {
             throw ValidationException::withMessages([
@@ -639,8 +639,17 @@ class SupplierInvoiceService
 
         $rows = GoodsReceipt::query()
             ->whereIn('id', $grIds)
-            ->get(['id', 'purchase_order_id', 'receipt_number'])
+            ->get(['id', 'purchase_order_id', 'warehouse_id', 'receipt_number'])
             ->keyBy('id');
+
+        if (! $actor->hasAllWarehouseAccess()) {
+            $accessibleIds = $actor->accessibleWarehouseIds() ?? [];
+            $hasOutOfScope = $rows->contains(
+                static fn (GoodsReceipt $row): bool => ! in_array((int) $row->warehouse_id, $accessibleIds, true),
+            );
+
+            abort_if($hasOutOfScope, 403, 'You do not have access to one or more selected goods receipts.');
+        }
 
         foreach ($grIds as $grId) {
             $row = $rows->get($grId);

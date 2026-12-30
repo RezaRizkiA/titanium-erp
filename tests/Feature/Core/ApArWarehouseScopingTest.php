@@ -508,13 +508,13 @@ class ApArWarehouseScopingTest extends TestCase
             ])
             ->assertForbidden();
 
-        // Non-existent PO ID still falls through to normal 422 validation.
+        // Non-existent PO ID with non-existent GR ID still falls through to normal 422 validation.
         $this->actingAs($ctx['scopedApArUser'])
             ->postJson(route('procurement.supplier-invoices.store'), [
                 'purchase_order_id' => 999999,
                 'supplier_invoice_number' => 'AP-MISSING-PO',
                 'invoice_date' => $today,
-                'goods_receipt_ids' => [$apBNew['gr']->id],
+                'goods_receipt_ids' => [999999],
             ])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('purchase_order_id');
@@ -720,7 +720,7 @@ class ApArWarehouseScopingTest extends TestCase
             ->postJson(route('sales.sales-invoices.store'), [
                 'sales_order_id' => 999999,
                 'invoice_date' => $today,
-                'delivery_order_ids' => [$arBNew['do']->id],
+                'delivery_order_ids' => [999999],
             ])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('sales_order_id');
@@ -904,5 +904,189 @@ class ApArWarehouseScopingTest extends TestCase
         $this->assertStringNotContainsString($ctx['whB']->name, $payload);
         $this->assertStringNotContainsString('DUP-INV-999', $payload);
         $this->assertStringNotContainsString('dup-inv-999', $payload);
+    }
+
+    public function test_in_scope_order_with_out_of_scope_gr_or_do_returns_403_without_leak(): void
+    {
+        $ctx = $this->seedBaseContext();
+        $today = now()->toDateString();
+        $apService = app(SupplierInvoiceService::class);
+        $arService = app(SalesInvoiceService::class);
+
+        $apA1 = $this->createApprovedPoWithPostedGr($ctx['purchasing'], $ctx['manager'], $ctx['warehouse'], $ctx['supplier'], $ctx['whA'], $ctx['product'], 5);
+        $apA2 = $this->createApprovedPoWithPostedGr($ctx['purchasing'], $ctx['manager'], $ctx['warehouse'], $ctx['supplier'], $ctx['whA'], $ctx['product'], 2);
+        $apADraftSource = $this->createApprovedPoWithPostedGr($ctx['purchasing'], $ctx['manager'], $ctx['warehouse'], $ctx['supplier'], $ctx['whA'], $ctx['product'], 2);
+        $apB = $this->createApprovedPoWithPostedGr($ctx['purchasing'], $ctx['manager'], $ctx['warehouse'], $ctx['supplier'], $ctx['whB'], $ctx['product'], 3);
+
+        $sinvADraft = $apService->createDraft($ctx['finance'], [
+            'purchase_order_id' => $apADraftSource['po']->id,
+            'supplier_invoice_number' => 'AP-A-DRAFT-CHILD',
+            'invoice_date' => $today,
+            'goods_receipt_ids' => [$apADraftSource['gr']->id],
+        ]);
+
+        $arA1 = $this->createConfirmedSoWithPostedDo($ctx['sales'], $ctx['manager'], $ctx['customer'], $ctx['whA'], $ctx['product'], 4);
+        $arA2 = $this->createConfirmedSoWithPostedDo($ctx['sales'], $ctx['manager'], $ctx['customer'], $ctx['whA'], $ctx['product'], 2);
+        $arADraftSource = $this->createConfirmedSoWithPostedDo($ctx['sales'], $ctx['manager'], $ctx['customer'], $ctx['whA'], $ctx['product'], 2);
+        $arB = $this->createConfirmedSoWithPostedDo($ctx['sales'], $ctx['manager'], $ctx['customer'], $ctx['whB'], $ctx['product'], 3);
+
+        $invADraft = $arService->createDraft($ctx['finance'], [
+            'sales_order_id' => $arADraftSource['so']->id,
+            'invoice_date' => $today,
+            'delivery_order_ids' => [$arADraftSource['do']->id],
+        ]);
+
+        $initialApCount = SupplierInvoice::query()->count();
+        $initialArCount = SalesInvoice::query()->count();
+
+        // AP HTTP store/update with in-scope WH-A PO/draft + out-of-scope WH-B GR -> 403, no receipt_number leak.
+        $apStoreResp = $this->actingAs($ctx['scopedApArUser'])
+            ->postJson(route('procurement.supplier-invoices.store'), [
+                'purchase_order_id' => $apA1['po']->id,
+                'supplier_invoice_number' => 'AP-CROSS-GR',
+                'invoice_date' => $today,
+                'goods_receipt_ids' => [$apB['gr']->id],
+            ])
+            ->assertForbidden();
+        $this->assertStringNotContainsString($apB['gr']->receipt_number, (string) $apStoreResp->getContent());
+
+        // Mixed [missing, out-of-scope] still returns 403 (not 422).
+        $this->actingAs($ctx['scopedApArUser'])
+            ->postJson(route('procurement.supplier-invoices.store'), [
+                'purchase_order_id' => $apA1['po']->id,
+                'supplier_invoice_number' => 'AP-MIXED-GR',
+                'invoice_date' => $today,
+                'goods_receipt_ids' => [999999, $apB['gr']->id],
+            ])
+            ->assertForbidden();
+
+        // Missing-only GR ID still returns 422.
+        $this->actingAs($ctx['scopedApArUser'])
+            ->postJson(route('procurement.supplier-invoices.store'), [
+                'purchase_order_id' => $apA1['po']->id,
+                'supplier_invoice_number' => 'AP-MISSING-GR',
+                'invoice_date' => $today,
+                'goods_receipt_ids' => [999999],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('goods_receipt_ids.0');
+
+        $apUpdateResp = $this->actingAs($ctx['scopedApArUser'])
+            ->putJson(route('procurement.supplier-invoices.update', $sinvADraft), [
+                'supplier_invoice_number' => 'AP-A-DRAFT-TAMPER',
+                'invoice_date' => $today,
+                'goods_receipt_ids' => [$apB['gr']->id],
+            ])
+            ->assertForbidden();
+        $this->assertStringNotContainsString($apB['gr']->receipt_number, (string) $apUpdateResp->getContent());
+
+        // Same-warehouse cross-PO GR mismatch preserves specific 422.
+        $apMismatchResp = $this->actingAs($ctx['scopedApArUser'])
+            ->postJson(route('procurement.supplier-invoices.store'), [
+                'purchase_order_id' => $apA1['po']->id,
+                'supplier_invoice_number' => 'AP-SAME-WH-MISMATCH',
+                'invoice_date' => $today,
+                'goods_receipt_ids' => [$apA2['gr']->id],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('goods_receipt_ids');
+        $this->assertStringContainsString($apA2['gr']->receipt_number, (string) $apMismatchResp->getContent());
+
+        // AP direct Service createDraft/updateDraft with out-of-scope GR -> 403, no receipt_number leak.
+        foreach ([
+            ['createDraft', fn () => $apService->createDraft($ctx['scopedApArUser'], [
+                'purchase_order_id' => $apA1['po']->id,
+                'supplier_invoice_number' => 'AP-SVC-CROSS-GR',
+                'invoice_date' => $today,
+                'goods_receipt_ids' => [$apB['gr']->id],
+            ])],
+            ['updateDraft', fn () => $apService->updateDraft($ctx['scopedApArUser'], $sinvADraft, [
+                'supplier_invoice_number' => 'AP-SVC-UPD-CROSS-GR',
+                'invoice_date' => $today,
+                'goods_receipt_ids' => [$apB['gr']->id],
+            ])],
+        ] as [$label, $call]) {
+            try {
+                $call();
+                $this->fail("Expected 403 HttpException for SupplierInvoiceService::{$label}");
+            } catch (HttpException $e) {
+                $this->assertSame(403, $e->getStatusCode(), "SupplierInvoiceService::{$label}");
+                $this->assertStringNotContainsString($apB['gr']->receipt_number, $e->getMessage());
+            }
+        }
+
+        // AR HTTP store/update with in-scope WH-A SO/draft + out-of-scope WH-B DO -> 403, no delivery_number leak.
+        $arStoreResp = $this->actingAs($ctx['scopedApArUser'])
+            ->postJson(route('sales.sales-invoices.store'), [
+                'sales_order_id' => $arA1['so']->id,
+                'invoice_date' => $today,
+                'delivery_order_ids' => [$arB['do']->id],
+            ])
+            ->assertForbidden();
+        $this->assertStringNotContainsString($arB['do']->delivery_number, (string) $arStoreResp->getContent());
+
+        $this->actingAs($ctx['scopedApArUser'])
+            ->postJson(route('sales.sales-invoices.store'), [
+                'sales_order_id' => $arA1['so']->id,
+                'invoice_date' => $today,
+                'delivery_order_ids' => [999999, $arB['do']->id],
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($ctx['scopedApArUser'])
+            ->postJson(route('sales.sales-invoices.store'), [
+                'sales_order_id' => $arA1['so']->id,
+                'invoice_date' => $today,
+                'delivery_order_ids' => [999999],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('delivery_order_ids.0');
+
+        $arUpdateResp = $this->actingAs($ctx['scopedApArUser'])
+            ->putJson(route('sales.sales-invoices.update', $invADraft), [
+                'invoice_date' => $today,
+                'delivery_order_ids' => [$arB['do']->id],
+            ])
+            ->assertForbidden();
+        $this->assertStringNotContainsString($arB['do']->delivery_number, (string) $arUpdateResp->getContent());
+
+        // Same-warehouse cross-SO DO mismatch preserves specific 422.
+        $arMismatchResp = $this->actingAs($ctx['scopedApArUser'])
+            ->postJson(route('sales.sales-invoices.store'), [
+                'sales_order_id' => $arA1['so']->id,
+                'invoice_date' => $today,
+                'delivery_order_ids' => [$arA2['do']->id],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('delivery_order_ids');
+        $this->assertStringContainsString($arA2['do']->delivery_number, (string) $arMismatchResp->getContent());
+
+        // AR direct Service createDraft/updateDraft with out-of-scope DO -> 403, no delivery_number leak.
+        foreach ([
+            ['createDraft', fn () => $arService->createDraft($ctx['scopedApArUser'], [
+                'sales_order_id' => $arA1['so']->id,
+                'invoice_date' => $today,
+                'delivery_order_ids' => [$arB['do']->id],
+            ])],
+            ['updateDraft', fn () => $arService->updateDraft($ctx['scopedApArUser'], $invADraft, [
+                'invoice_date' => $today,
+                'delivery_order_ids' => [$arB['do']->id],
+            ])],
+        ] as [$label, $call]) {
+            try {
+                $call();
+                $this->fail("Expected 403 HttpException for SalesInvoiceService::{$label}");
+            } catch (HttpException $e) {
+                $this->assertSame(403, $e->getStatusCode(), "SalesInvoiceService::{$label}");
+                $this->assertStringNotContainsString($arB['do']->delivery_number, $e->getMessage());
+            }
+        }
+
+        // Zero DB mutations occurred.
+        $this->assertSame($initialApCount, SupplierInvoice::query()->count());
+        $this->assertSame($initialArCount, SalesInvoice::query()->count());
+        $this->assertSame('AP-A-DRAFT-CHILD', $sinvADraft->fresh()->supplier_invoice_number);
+        $this->assertEquals([$apADraftSource['gr']->id], $sinvADraft->fresh()->goodsReceipts()->pluck('goods_receipts.id')->all());
+        $this->assertEquals([$arADraftSource['do']->id], $invADraft->fresh()->deliveryOrders()->pluck('delivery_orders.id')->all());
     }
 }

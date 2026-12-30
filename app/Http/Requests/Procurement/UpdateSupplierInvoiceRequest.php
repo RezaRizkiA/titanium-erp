@@ -3,7 +3,9 @@
 namespace App\Http\Requests\Procurement;
 
 use App\Enums\SystemPermission;
+use App\Models\GoodsReceipt;
 use App\Models\SupplierInvoice;
+use App\Support\QueryFilter;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -19,7 +21,53 @@ class UpdateSupplierInvoiceRequest extends FormRequest
 
         $invoice = $this->route('supplierInvoice');
 
-        return ! ($invoice instanceof SupplierInvoice) || $invoice->isVisibleTo($user);
+        if ($invoice instanceof SupplierInvoice && ! $invoice->isVisibleTo($user)) {
+            return false;
+        }
+
+        if (! $user->hasAllWarehouseAccess()) {
+            $grIds = $this->normalizePositiveIds($this->input('goods_receipt_ids'));
+
+            if ($grIds !== []) {
+                $accessibleIds = $user->accessibleWarehouseIds() ?? [];
+                $hasOutOfScopeGr = GoodsReceipt::query()
+                    ->whereIn('id', $grIds)
+                    ->when(
+                        $accessibleIds !== [],
+                        static fn ($query) => $query->whereNotIn('warehouse_id', $accessibleIds),
+                    )
+                    ->exists();
+
+                if ($hasOutOfScopeGr) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function normalizePositiveIds(mixed $rawIds): array
+    {
+        if (! is_array($rawIds)) {
+            return [];
+        }
+
+        $ids = [];
+        foreach ($rawIds as $rawId) {
+            $id = is_int($rawId)
+                ? ($rawId > 0 ? $rawId : null)
+                : (is_string($rawId) ? QueryFilter::positiveBigint($rawId) : null);
+
+            if ($id !== null) {
+                $ids[] = $id;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 
     protected function prepareForValidation(): void
