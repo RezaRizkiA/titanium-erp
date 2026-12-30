@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureDemoNotResetting;
 use App\Http\Middleware\EnsureIdempotentRequest;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -45,6 +46,10 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware) {
+        $middleware->web(prepend: [
+            EnsureDemoNotResetting::class,
+        ]);
+
         $middleware->web(append: [
             SecurityHeaders::class,
             AuthenticateSession::class,

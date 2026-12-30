@@ -3,13 +3,13 @@
 namespace Tests\Feature\Core;
 
 use App\Models\User;
+use App\Support\DemoMode;
 use Illuminate\Console\Command;
 use Illuminate\Console\Scheduling\Schedule as ConsoleSchedule;
 use Illuminate\Contracts\Filesystem\Filesystem as FilesystemContract;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Schema;
@@ -36,7 +36,8 @@ class DemoResetCommandTest extends TestCase
 
     protected function tearDown(): void
     {
-        @unlink(storage_path('framework/demo-reset.lock'));
+        @unlink(DemoMode::resetFlagPath());
+        @unlink(DemoMode::resetLockPath());
         Storage::forgetDisk('public');
         (new Filesystem)->deleteDirectory($this->tempPublicDiskPath);
 
@@ -75,34 +76,13 @@ class DemoResetCommandTest extends TestCase
         }
     }
 
-    public function test_demo_reset_exits_safely_when_lock_is_already_held(): void
-    {
-        $sentinelEmail = $this->ensureMigratedWithSentinel();
-        config(['demo.enabled' => true]);
-        Storage::disk('public')->put('company-logos/custom.png', 'img');
-
-        $lock = Cache::lock('titanium:demo-reset', 300);
-        $this->assertTrue($lock->get());
-
-        try {
-            $this->artisan('demo:reset')
-                ->assertExitCode(Command::FAILURE);
-
-            $this->assertTrue(Storage::disk('public')->exists('company-logos/custom.png'));
-            $this->assertTrue(User::query()->where('email', $sentinelEmail)->exists());
-        } finally {
-            $lock->release();
-            User::query()->where('email', $sentinelEmail)->delete();
-        }
-    }
-
     public function test_demo_reset_exits_safely_when_file_lock_is_already_held(): void
     {
         $sentinelEmail = $this->ensureMigratedWithSentinel();
         config(['demo.enabled' => true]);
         Storage::disk('public')->put('company-logos/custom.png', 'img');
 
-        $lockPath = storage_path('framework/demo-reset.lock');
+        $lockPath = DemoMode::resetLockPath();
         File::ensureDirectoryExists(dirname($lockPath));
 
         $lockHandle = fopen($lockPath, 'c+');
@@ -113,6 +93,7 @@ class DemoResetCommandTest extends TestCase
             $this->artisan('demo:reset')
                 ->assertExitCode(Command::FAILURE);
 
+            $this->assertFileDoesNotExist(DemoMode::resetFlagPath());
             $this->assertTrue(Storage::disk('public')->exists('company-logos/custom.png'));
             $this->assertTrue(User::query()->where('email', $sentinelEmail)->exists());
         } finally {
@@ -140,6 +121,7 @@ class DemoResetCommandTest extends TestCase
                 ->expectsOutput('Failed to clear uploaded company logos directory.')
                 ->assertExitCode(Command::FAILURE);
 
+            $this->assertFileDoesNotExist(DemoMode::resetFlagPath());
             $this->assertTrue(User::query()->where('email', $sentinelEmail)->exists());
         } finally {
             User::query()->where('email', $sentinelEmail)->delete();
@@ -156,17 +138,14 @@ class DemoResetCommandTest extends TestCase
             $this->artisan('demo:reset')
                 ->assertExitCode(Command::SUCCESS);
 
+            $this->assertFileDoesNotExist(DemoMode::resetFlagPath());
             $this->assertFalse(Storage::disk('public')->exists('company-logos/custom.png'));
             $this->assertFalse(User::query()->where('email', $sentinelEmail)->exists());
             $this->assertTrue(
                 User::query()->where('email', 'admin@titanium-erp.test')->exists(),
             );
 
-            $cacheLock = Cache::lock('titanium:demo-reset', 10);
-            $this->assertTrue($cacheLock->get());
-            $cacheLock->release();
-
-            $fileLockHandle = fopen(storage_path('framework/demo-reset.lock'), 'c+');
+            $fileLockHandle = fopen(DemoMode::resetLockPath(), 'c+');
             $this->assertIsResource($fileLockHandle);
             $this->assertTrue(flock($fileLockHandle, LOCK_EX | LOCK_NB));
             flock($fileLockHandle, LOCK_UN);

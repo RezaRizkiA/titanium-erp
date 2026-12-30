@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
@@ -45,7 +46,17 @@ class AppServiceProvider extends ServiceProvider
             URL::forceScheme('https');
         }
 
-        Event::listen(DiagnosingHealth::class, fn () => DB::select('SELECT 1'));
+        Event::listen(DiagnosingHealth::class, function (): void {
+            if (DemoMode::isResetInProgress()) {
+                throw new \RuntimeException('Demo reset is in progress.');
+            }
+
+            DB::select('SELECT 1');
+
+            if (! Schema::hasTable('users') || ! Schema::hasTable('company_profiles')) {
+                throw new \RuntimeException('Core database schema is not ready.');
+            }
+        });
 
         RateLimiter::for('auth-sensitive', function (Request $request): Limit {
             if ($request->user() !== null) {

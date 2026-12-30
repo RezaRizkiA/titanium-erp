@@ -13,6 +13,8 @@ Schedule::command('idempotency:prune')
     ->timezone((string) config('demo.reset_timezone', 'Asia/Jakarta'));
 
 if ((bool) config('demo.enabled', false)) {
+    Schedule::useCache('file');
+
     Schedule::command('demo:reset')
         ->dailyAt((string) config('demo.reset_time', '03:00'))
         ->timezone((string) config('demo.reset_timezone', 'Asia/Jakarta'))

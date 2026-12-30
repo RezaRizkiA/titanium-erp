@@ -16,9 +16,54 @@ class DemoMode
 
     public const PROTECTED_MASTER_DEACTIVATE_MESSAGE = 'Seeded active master records cannot be deactivated in Demo Mode. You may toggle inactive seeds or newly created records.';
 
+    public const RESET_FLAG_MAX_AGE_SECONDS = 300;
+
     public static function isEnabled(): bool
     {
         return (bool) config('demo.enabled', false);
+    }
+
+    public static function resetFlagPath(): string
+    {
+        return storage_path('framework/runtime/demo-resetting.json');
+    }
+
+    public static function resetLockPath(): string
+    {
+        return storage_path('framework/runtime/demo-reset.lock');
+    }
+
+    public static function isResetInProgress(int $maxAgeSeconds = self::RESET_FLAG_MAX_AGE_SECONDS): bool
+    {
+        $path = self::resetFlagPath();
+        clearstatcache(true, $path);
+
+        if (! is_file($path)) {
+            return false;
+        }
+
+        $startedAt = null;
+        $raw = @file_get_contents($path);
+
+        if (is_string($raw) && $raw !== '') {
+            $decoded = json_decode($raw, true);
+
+            if (is_array($decoded) && isset($decoded['started_at']) && is_numeric($decoded['started_at'])) {
+                $startedAt = (int) $decoded['started_at'];
+            }
+        }
+
+        if ($startedAt === null) {
+            $mtime = @filemtime($path);
+
+            if ($mtime === false) {
+                return false;
+            }
+
+            $startedAt = $mtime;
+        }
+
+        return (time() - $startedAt) < $maxAgeSeconds;
     }
 
     public static function isProtectedEmail(?string $email): bool
