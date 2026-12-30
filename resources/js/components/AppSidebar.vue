@@ -3,8 +3,8 @@ import NavMain from '@/components/NavMain.vue';
 import NavUser from '@/components/NavUser.vue';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 import { usePermission } from '@/composables/usePermission';
-import { type NavItem } from '@/types';
-import { Link } from '@inertiajs/vue3';
+import { type NavItem, type SharedData } from '@/types';
+import { Link, usePage } from '@inertiajs/vue3';
 import {
     ArrowLeftRight,
     BookOpen,
@@ -34,6 +34,7 @@ import { computed } from 'vue';
 import AppLogo from './AppLogo.vue';
 
 const { can } = usePermission();
+const page = usePage<SharedData>();
 
 const mainNavItems: NavItem[] = [
     {
@@ -238,7 +239,7 @@ const adminNavItems = computed<NavItem[]>(() => {
         });
     }
 
-    if (can('audit-logs.view')) {
+    if (can('audit-logs.view') && page.props.auth.user?.has_all_warehouse_access) {
         items.push({
             title: 'Audit Logs',
             href: '/admin/audit-logs',

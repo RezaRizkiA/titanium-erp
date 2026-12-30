@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreRoleRequest;
 use App\Http\Requests\Admin\UpdateRoleRequest;
 use App\Models\Role;
+use App\Models\User;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -50,6 +51,12 @@ class RoleController extends Controller
         $validated = $request->validated();
         $permissions = collect($validated['permissions'])->sort()->values()->all();
 
+        $this->abortUnlessPermissionsWithinCeiling(
+            $request->user(),
+            $permissions,
+            'You cannot assign permissions that exceed your own.',
+        );
+
         DB::transaction(function () use ($request, $validated, $permissions): void {
             $role = Role::create([
                 'name' => $validated['name'],
@@ -84,49 +91,68 @@ class RoleController extends Controller
     public function update(UpdateRoleRequest $request, Role $role): RedirectResponse
     {
         $validated = $request->validated();
-
-        if ($role->name === SystemRole::SuperAdmin->value) {
-            throw ValidationException::withMessages([
-                'name' => 'The Super Admin role is immutable and cannot be modified.',
-            ]);
-        }
-
-        if ($role->is_system && $validated['name'] !== $role->name) {
-            throw ValidationException::withMessages([
-                'name' => 'System roles cannot be renamed.',
-            ]);
-        }
-
-        $previousName = $role->name;
-        $previousPermissions = $role->permissions()->pluck('name')->sort()->values()->all();
         $nextPermissions = collect($validated['permissions'])->sort()->values()->all();
 
-        DB::transaction(function () use ($request, $role, $validated, $previousName, $previousPermissions, $nextPermissions): void {
+        $this->abortUnlessCanManageRole($request->user(), $role);
+        $this->abortUnlessPermissionsWithinCeiling(
+            $request->user(),
+            $nextPermissions,
+            'You cannot assign permissions that exceed your own.',
+        );
+
+        DB::transaction(function () use ($request, $role, $validated, $nextPermissions): void {
+            $lockedRole = Role::query()
+                ->whereKey($role->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $this->abortUnlessCanManageRole($request->user(), $lockedRole);
+            $this->abortUnlessPermissionsWithinCeiling(
+                $request->user(),
+                $nextPermissions,
+                'You cannot assign permissions that exceed your own.',
+            );
+
+            if ($lockedRole->name === SystemRole::SuperAdmin->value) {
+                throw ValidationException::withMessages([
+                    'name' => 'The Super Admin role is immutable and cannot be modified.',
+                ]);
+            }
+
+            if ($lockedRole->is_system && $validated['name'] !== $lockedRole->name) {
+                throw ValidationException::withMessages([
+                    'name' => 'System roles cannot be renamed.',
+                ]);
+            }
+
+            $previousName = $lockedRole->name;
+            $previousPermissions = $lockedRole->permissions()->pluck('name')->sort()->values()->all();
+
             if ($previousName !== $validated['name']) {
-                $role->update(['name' => $validated['name']]);
+                $lockedRole->update(['name' => $validated['name']]);
 
                 AuditLogger::record(
                     logName: 'Role',
                     event: 'updated',
-                    description: "Renamed custom role from {$previousName} to {$role->name}",
-                    subject: $role,
+                    description: "Renamed custom role from {$previousName} to {$lockedRole->name}",
+                    subject: $lockedRole,
                     causer: $request->user(),
                     attributeChanges: [
                         'old' => ['name' => $previousName],
-                        'attributes' => ['name' => $role->name],
+                        'attributes' => ['name' => $lockedRole->name],
                     ],
                 );
             }
 
-            $role->syncPermissions($nextPermissions);
+            $lockedRole->syncPermissions($nextPermissions);
             app(PermissionRegistrar::class)->forgetCachedPermissions();
 
             if ($previousPermissions !== $nextPermissions) {
                 AuditLogger::record(
                     logName: 'Role',
                     event: 'permissions_synced',
-                    description: "Synced permissions for role {$role->name}",
-                    subject: $role,
+                    description: "Synced permissions for role {$lockedRole->name}",
+                    subject: $lockedRole,
                     causer: $request->user(),
                     attributeChanges: [
                         'old' => ['permissions' => $previousPermissions],
@@ -147,6 +173,8 @@ class RoleController extends Controller
                 ->whereKey($role->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            $this->abortUnlessCanManageRole($request->user(), $lockedRole);
 
             if ($lockedRole->is_system) {
                 throw ValidationException::withMessages([
@@ -185,5 +213,58 @@ class RoleController extends Controller
 
         return redirect()->route('admin.roles.index')
             ->with('success', 'Custom role deleted successfully.');
+    }
+
+    private function isSuperAdmin(?User $user): bool
+    {
+        return $user?->hasRole(SystemRole::SuperAdmin->value) ?? false;
+    }
+
+    /**
+     * @param  list<string>  $permissions
+     */
+    private function abortUnlessPermissionsWithinCeiling(?User $actor, array $permissions, string $message): void
+    {
+        if ($this->isSuperAdmin($actor)) {
+            return;
+        }
+
+        $actorPermissions = $actor?->getAllPermissions()->pluck('name')->all() ?? [];
+
+        abort_if(
+            array_diff($permissions, $actorPermissions) !== [],
+            403,
+            $message,
+        );
+    }
+
+    private function abortUnlessCanManageRole(?User $actor, Role $role): void
+    {
+        if ($this->isSuperAdmin($actor)) {
+            return;
+        }
+
+        abort_if(
+            $role->name === SystemRole::SuperAdmin->value,
+            403,
+            'Only Super Admin can manage the Super Admin role.',
+        );
+
+        abort_if(
+            $actor !== null && $actor->roles()->whereKey($role->id)->exists(),
+            403,
+            'You cannot modify or delete your own role.',
+        );
+
+        $currentPermissions = $role->permissions()
+            ->pluck('name')
+            ->map(fn (mixed $name): string => (string) $name)
+            ->all();
+
+        $this->abortUnlessPermissionsWithinCeiling(
+            $actor,
+            $currentPermissions,
+            'You cannot manage a role with permissions that exceed your own.',
+        );
     }
 }

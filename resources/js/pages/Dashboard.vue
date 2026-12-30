@@ -5,7 +5,20 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { formatCurrency } from '@/lib/formatters';
 import { type BreadcrumbItem, type SharedData } from '@/types';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
-import { AlertTriangle, ArrowRight, Boxes, Clock, Compass, Percent, ReceiptText, ShoppingBag, TrendingUp, Users, Wallet } from 'lucide-vue-next';
+import {
+    AlertTriangle,
+    ArrowRight,
+    Boxes,
+    Clock,
+    Compass,
+    Percent,
+    ReceiptText,
+    ShoppingBag,
+    TrendingUp,
+    Users,
+    Wallet,
+    Warehouse,
+} from 'lucide-vue-next';
 import { computed } from 'vue';
 
 interface PeriodRange {
@@ -84,6 +97,7 @@ interface WelcomeShortcut {
 const props = defineProps<{
     period: string;
     period_range: PeriodRange;
+    is_warehouse_scoped: boolean;
     sales_kpis: SalesKpis | null;
     procurement_kpis: ProcurementKpis | null;
     inventory_kpis: InventoryKpis | null;
@@ -159,6 +173,13 @@ const totalAttentionCount = computed(() =>
                         </template>
                         <template v-else> Operational overview tailored to your assigned permissions </template>
                     </p>
+                    <div
+                        v-if="is_warehouse_scoped"
+                        class="mt-2 inline-flex w-fit items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300"
+                    >
+                        <Warehouse class="h-3.5 w-3.5 shrink-0" />
+                        <span>Showing figures scoped to your assigned warehouses</span>
+                    </div>
                 </div>
 
                 <div

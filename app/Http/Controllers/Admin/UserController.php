@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\SystemPermission;
 use App\Enums\SystemRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ResetTemporaryPasswordRequest;
@@ -29,6 +30,9 @@ class UserController extends Controller
         $status = trim((string) $request->query('status', ''));
         $warehouse = trim((string) $request->query('warehouse', ''));
 
+        $actor = $request->user();
+        $actorWarehouseIds = $actor->accessibleWarehouseIds();
+
         $users = User::query()
             ->with([
                 'roles',
@@ -36,6 +40,19 @@ class UserController extends Controller
                     ->select('warehouses.id', 'warehouses.code', 'warehouses.name', 'warehouses.is_active')
                     ->orderBy('warehouses.code'),
             ])
+            ->when($actorWarehouseIds !== null, function ($query) use ($actor, $actorWarehouseIds): void {
+                $query->where(function ($visibleQuery) use ($actor, $actorWarehouseIds): void {
+                    $visibleQuery->whereKey($actor->id);
+
+                    if ($actorWarehouseIds !== []) {
+                        $visibleQuery->orWhere(function ($subQuery) use ($actorWarehouseIds): void {
+                            $subQuery->where('has_all_warehouse_access', false)
+                                ->whereDoesntHave('roles', fn ($roleQuery) => $roleQuery->where('name', SystemRole::SuperAdmin->value))
+                                ->whereDoesntHave('warehouses', fn ($warehouseQuery) => $warehouseQuery->whereNotIn('warehouses.id', $actorWarehouseIds));
+                        });
+                    }
+                });
+            })
             ->when($search !== '', function ($query) use ($search): void {
                 $needle = '%'.mb_strtolower($search).'%';
                 $query->where(function ($subQuery) use ($needle): void {
@@ -84,12 +101,23 @@ class UserController extends Controller
                 'role' => $user->roles->first()?->name,
             ]);
 
-        $roles = Role::query()
+        $rolesQuery = Role::query()
             ->orderByDesc('is_system')
-            ->orderBy('name')
-            ->pluck('name')
-            ->values()
-            ->all();
+            ->orderBy('name');
+
+        if ($this->isSuperAdmin($actor)) {
+            $roles = $rolesQuery->pluck('name')->values()->all();
+        } else {
+            $actorPermissions = $actor->getAllPermissions()->pluck('name')->all();
+            $roles = $rolesQuery
+                ->with('permissions:id,name')
+                ->where('name', '!=', SystemRole::SuperAdmin->value)
+                ->get()
+                ->filter(fn (Role $candidate): bool => array_diff($candidate->permissions->pluck('name')->all(), $actorPermissions) === [])
+                ->pluck('name')
+                ->values()
+                ->all();
+        }
 
         $warehouses = Warehouse::query()
             ->accessibleBy($request->user())
@@ -123,6 +151,15 @@ class UserController extends Controller
 
         $this->abortUnlessCanTouchSuperAdmin($request->user(), nextRole: $validated['role']);
 
+        $preTargetRole = Role::query()
+            ->where('name', $validated['role'])
+            ->where('guard_name', 'web')
+            ->first();
+
+        if ($preTargetRole !== null) {
+            $this->abortUnlessCanAssignRole($request->user(), $preTargetRole);
+        }
+
         $isSuperAdminRole = $validated['role'] === SystemRole::SuperAdmin->value;
         $nextAllAccess = $isSuperAdminRole ? true : (bool) ($validated['has_all_warehouse_access'] ?? true);
         $nextWarehouseIds = $nextAllAccess ? [] : $this->normalizeWarehouseIds($validated['warehouse_ids'] ?? []);
@@ -141,6 +178,8 @@ class UserController extends Controller
                     'role' => 'The selected role is no longer available.',
                 ]);
             }
+
+            $this->abortUnlessCanAssignRole($request->user(), $targetRole);
 
             $user = new User([
                 'name' => $validated['name'],
@@ -197,6 +236,16 @@ class UserController extends Controller
         $validated = $request->validated();
 
         $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $user, nextRole: $validated['role']);
+        $this->abortUnlessCanManageTargetPermissions($request->user(), $user);
+
+        $preTargetRole = Role::query()
+            ->where('name', $validated['role'])
+            ->where('guard_name', 'web')
+            ->first();
+
+        if ($preTargetRole !== null) {
+            $this->abortUnlessCanAssignRole($request->user(), $preTargetRole);
+        }
 
         $preOldAllAccess = $user->hasAllWarehouseAccess();
         $preOldWarehouseIds = $preOldAllAccess
@@ -245,8 +294,16 @@ class UserController extends Controller
             $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
             $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $lockedUser, nextRole: $validated['role']);
+            $this->abortUnlessCanManageTargetPermissions($request->user(), $lockedUser);
+            $this->abortUnlessCanAssignRole($request->user(), $targetRole);
 
             $currentRole = $lockedUser->getRoleNames()->first();
+
+            if ($request->user()?->is($lockedUser) && $currentRole !== $validated['role']) {
+                throw ValidationException::withMessages([
+                    'role' => 'You cannot change your own role.',
+                ]);
+            }
             $oldWarehouses = $lockedUser->warehouses()
                 ->orderBy('warehouses.code')
                 ->get(['warehouses.id', 'warehouses.code']);
@@ -360,6 +417,7 @@ class UserController extends Controller
     public function toggleStatus(Request $request, User $user): RedirectResponse
     {
         $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $user);
+        $this->abortUnlessCanManageTargetPermissions($request->user(), $user);
         $this->abortUnlessCanManageWarehouseScope($request->user(), false, [], target: $user, validateNextScope: false);
 
         $nextActiveState = DB::transaction(function () use ($request, $user): bool {
@@ -372,6 +430,7 @@ class UserController extends Controller
             $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
             $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $lockedUser);
+            $this->abortUnlessCanManageTargetPermissions($request->user(), $lockedUser);
             $this->abortUnlessCanManageWarehouseScope($request->user(), false, [], target: $lockedUser, validateNextScope: false);
 
             if (DemoMode::isProtectedUser($lockedUser)) {
@@ -409,6 +468,7 @@ class UserController extends Controller
     public function resetPassword(ResetTemporaryPasswordRequest $request, User $user): RedirectResponse
     {
         $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $user);
+        $this->abortUnlessCanManageTargetPermissions($request->user(), $user);
         $this->abortUnlessCanManageWarehouseScope($request->user(), false, [], target: $user, validateNextScope: false);
 
         DB::transaction(function () use ($request, $user): void {
@@ -421,6 +481,7 @@ class UserController extends Controller
             $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
             $this->abortUnlessCanTouchSuperAdmin($request->user(), target: $lockedUser);
+            $this->abortUnlessCanManageTargetPermissions($request->user(), $lockedUser);
             $this->abortUnlessCanManageWarehouseScope($request->user(), false, [], target: $lockedUser, validateNextScope: false);
 
             if (DemoMode::isProtectedUser($lockedUser)) {
@@ -454,9 +515,66 @@ class UserController extends Controller
             ->with('success', 'Temporary password has been reset.');
     }
 
+    private function isSuperAdmin(?User $user): bool
+    {
+        return $user?->hasRole(SystemRole::SuperAdmin->value) ?? false;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function permissionNamesForRole(Role $role): array
+    {
+        if ($role->name === SystemRole::SuperAdmin->value) {
+            return SystemPermission::values();
+        }
+
+        return $role->permissions()
+            ->pluck('name')
+            ->map(fn (mixed $name): string => (string) $name)
+            ->values()
+            ->all();
+    }
+
+    private function abortUnlessCanAssignRole(?User $actor, Role $targetRole): void
+    {
+        if ($this->isSuperAdmin($actor)) {
+            return;
+        }
+
+        abort_if($targetRole->name === SystemRole::SuperAdmin->value, 403, 'Only Super Admin can assign the Super Admin role.');
+
+        $actorPermissions = $actor?->getAllPermissions()->pluck('name')->all() ?? [];
+        $targetPermissions = $this->permissionNamesForRole($targetRole);
+
+        abort_if(
+            array_diff($targetPermissions, $actorPermissions) !== [],
+            403,
+            'You cannot assign a role with permissions that exceed your own.',
+        );
+    }
+
+    private function abortUnlessCanManageTargetPermissions(?User $actor, User $target): void
+    {
+        if ($this->isSuperAdmin($actor)) {
+            return;
+        }
+
+        abort_if($target->hasRole(SystemRole::SuperAdmin->value), 403, 'Only Super Admin can manage Super Admin accounts.');
+
+        $actorPermissions = $actor?->getAllPermissions()->pluck('name')->all() ?? [];
+        $targetPermissions = $target->getAllPermissions()->pluck('name')->all();
+
+        abort_if(
+            array_diff($targetPermissions, $actorPermissions) !== [],
+            403,
+            'You cannot modify a user whose permissions exceed your own.',
+        );
+    }
+
     private function abortUnlessCanTouchSuperAdmin(?User $actor, ?User $target = null, ?string $nextRole = null): void
     {
-        if ($actor?->hasRole(SystemRole::SuperAdmin->value)) {
+        if ($this->isSuperAdmin($actor)) {
             return;
         }
 
