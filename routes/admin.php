@@ -11,19 +11,19 @@ Route::get('/users', [UserController::class, 'index'])
     ->name('users.index');
 
 Route::post('/users', [UserController::class, 'store'])
-    ->middleware('permission:users.create')
+    ->middleware(['throttle:erp-writes', 'permission:users.create'])
     ->name('users.store');
 
 Route::put('/users/{user}', [UserController::class, 'update'])
-    ->middleware('permission:users.update')
+    ->middleware(['throttle:erp-writes', 'permission:users.update'])
     ->name('users.update');
 
 Route::patch('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])
-    ->middleware('permission:users.update')
+    ->middleware(['throttle:erp-writes', 'permission:users.update'])
     ->name('users.toggle-status');
 
 Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])
-    ->middleware('permission:users.update')
+    ->middleware(['throttle:erp-writes', 'permission:users.update'])
     ->name('users.reset-password');
 
 Route::get('/roles', [RoleController::class, 'index'])
@@ -31,15 +31,15 @@ Route::get('/roles', [RoleController::class, 'index'])
     ->name('roles.index');
 
 Route::post('/roles', [RoleController::class, 'store'])
-    ->middleware('permission:roles.manage')
+    ->middleware(['throttle:erp-writes', 'permission:roles.manage'])
     ->name('roles.store');
 
 Route::put('/roles/{role}', [RoleController::class, 'update'])
-    ->middleware('permission:roles.manage')
+    ->middleware(['throttle:erp-writes', 'permission:roles.manage'])
     ->name('roles.update');
 
 Route::delete('/roles/{role}', [RoleController::class, 'destroy'])
-    ->middleware('permission:roles.manage')
+    ->middleware(['throttle:erp-writes', 'permission:roles.manage'])
     ->name('roles.destroy');
 
 Route::get('/company-profile', [CompanyProfileController::class, 'edit'])
@@ -47,11 +47,11 @@ Route::get('/company-profile', [CompanyProfileController::class, 'edit'])
     ->name('company-profile.edit');
 
 Route::post('/company-profile', [CompanyProfileController::class, 'update'])
-    ->middleware('permission:company-profile.update')
+    ->middleware(['throttle:erp-writes', 'permission:company-profile.update'])
     ->name('company-profile.update');
 
 Route::delete('/company-profile/logo', [CompanyProfileController::class, 'destroyLogo'])
-    ->middleware('permission:company-profile.update')
+    ->middleware(['throttle:erp-writes', 'permission:company-profile.update'])
     ->name('company-profile.destroy-logo');
 
 Route::get('/audit-logs', [AuditLogController::class, 'index'])

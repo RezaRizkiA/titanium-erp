@@ -5,10 +5,14 @@ namespace App\Providers;
 use App\Enums\SystemRole;
 use App\Models\User;
 use App\Support\AuditLogger;
+use App\Support\DemoMode;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Events\DiagnosingHealth;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
@@ -38,5 +42,20 @@ class AppServiceProvider extends ServiceProvider
         }
 
         Event::listen(DiagnosingHealth::class, fn () => DB::select('SELECT 1'));
+
+        RateLimiter::for('auth-sensitive', function (Request $request): Limit {
+            $email = $request->input('email');
+            $identifier = is_string($email) && trim($email) !== ''
+                ? mb_strtolower(trim($email))
+                : (string) ($request->user()?->id ?? 'guest');
+
+            return Limit::perMinute(5)->by($request->ip().'|'.$identifier);
+        });
+
+        RateLimiter::for('erp-writes', function (Request $request): Limit {
+            $maxAttempts = DemoMode::isEnabled() ? 30 : 60;
+
+            return Limit::perMinute($maxAttempts)->by(($request->user()?->id ?? 'guest').'|'.$request->ip());
+        });
     }
 }

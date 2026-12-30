@@ -16,7 +16,7 @@ Route::get('/purchase-orders/create', [PurchaseOrderController::class, 'create']
     ->name('purchase-orders.create');
 
 Route::post('/purchase-orders', [PurchaseOrderController::class, 'store'])
-    ->middleware('permission:'.SystemPermission::PurchaseOrdersCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::PurchaseOrdersCreate->value])
     ->name('purchase-orders.store');
 
 Route::get('/purchase-orders/{purchaseOrder}', [PurchaseOrderController::class, 'show'])
@@ -28,31 +28,31 @@ Route::get('/purchase-orders/{purchaseOrder}/edit', [PurchaseOrderController::cl
     ->name('purchase-orders.edit');
 
 Route::put('/purchase-orders/{purchaseOrder}', [PurchaseOrderController::class, 'update'])
-    ->middleware('permission:'.SystemPermission::PurchaseOrdersCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::PurchaseOrdersCreate->value])
     ->name('purchase-orders.update');
 
 Route::post('/purchase-orders/{purchaseOrder}/submit', [PurchaseOrderController::class, 'submit'])
-    ->middleware('permission:'.SystemPermission::PurchaseOrdersCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::PurchaseOrdersCreate->value])
     ->name('purchase-orders.submit');
 
 Route::post('/purchase-orders/{purchaseOrder}/cancel-draft', [PurchaseOrderController::class, 'cancelDraft'])
-    ->middleware('permission:'.SystemPermission::PurchaseOrdersCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::PurchaseOrdersCreate->value])
     ->name('purchase-orders.cancel-draft');
 
 Route::post('/purchase-orders/{purchaseOrder}/approve', [PurchaseOrderController::class, 'approve'])
-    ->middleware('permission:'.SystemPermission::PurchaseOrdersApprove->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::PurchaseOrdersApprove->value])
     ->name('purchase-orders.approve');
 
 Route::post('/purchase-orders/{purchaseOrder}/reject', [PurchaseOrderController::class, 'reject'])
-    ->middleware('permission:'.SystemPermission::PurchaseOrdersApprove->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::PurchaseOrdersApprove->value])
     ->name('purchase-orders.reject');
 
 Route::post('/purchase-orders/{purchaseOrder}/cancel', [PurchaseOrderController::class, 'cancel'])
-    ->middleware('permission:'.SystemPermission::PurchaseOrdersCancel->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::PurchaseOrdersCancel->value])
     ->name('purchase-orders.cancel');
 
 Route::post('/purchase-orders/{purchaseOrder}/close', [PurchaseOrderController::class, 'close'])
-    ->middleware('permission:'.SystemPermission::PurchaseOrdersClose->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::PurchaseOrdersClose->value])
     ->name('purchase-orders.close');
 
 Route::get('/goods-receipts', [GoodsReceiptController::class, 'index'])
@@ -64,7 +64,7 @@ Route::get('/goods-receipts/create', [GoodsReceiptController::class, 'create'])
     ->name('goods-receipts.create');
 
 Route::post('/goods-receipts', [GoodsReceiptController::class, 'store'])
-    ->middleware('permission:'.SystemPermission::GoodsReceiptsCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::GoodsReceiptsCreate->value])
     ->name('goods-receipts.store');
 
 Route::get('/goods-receipts/{goodsReceipt}', [GoodsReceiptController::class, 'show'])
@@ -76,19 +76,19 @@ Route::get('/goods-receipts/{goodsReceipt}/edit', [GoodsReceiptController::class
     ->name('goods-receipts.edit');
 
 Route::put('/goods-receipts/{goodsReceipt}', [GoodsReceiptController::class, 'update'])
-    ->middleware('permission:'.SystemPermission::GoodsReceiptsCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::GoodsReceiptsCreate->value])
     ->name('goods-receipts.update');
 
 Route::post('/goods-receipts/{goodsReceipt}/cancel', [GoodsReceiptController::class, 'cancel'])
-    ->middleware('permission:'.SystemPermission::GoodsReceiptsCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::GoodsReceiptsCreate->value])
     ->name('goods-receipts.cancel');
 
 Route::post('/goods-receipts/{goodsReceipt}/post', [GoodsReceiptController::class, 'post'])
-    ->middleware('permission:'.SystemPermission::GoodsReceiptsPost->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::GoodsReceiptsPost->value])
     ->name('goods-receipts.post');
 
 Route::post('/goods-receipts/{goodsReceipt}/cancel-posted', [GoodsReceiptController::class, 'cancelPosted'])
-    ->middleware('permission:'.SystemPermission::GoodsReceiptsCancelPosted->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::GoodsReceiptsCancelPosted->value])
     ->name('goods-receipts.cancel-posted');
 
 Route::get('/supplier-invoices', [SupplierInvoiceController::class, 'index'])
@@ -100,7 +100,7 @@ Route::get('/supplier-invoices/create', [SupplierInvoiceController::class, 'crea
     ->name('supplier-invoices.create');
 
 Route::post('/supplier-invoices', [SupplierInvoiceController::class, 'store'])
-    ->middleware('permission:'.SystemPermission::SupplierInvoicesCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SupplierInvoicesCreate->value])
     ->name('supplier-invoices.store');
 
 Route::get('/supplier-invoices/{supplierInvoice}', [SupplierInvoiceController::class, 'show'])
@@ -112,19 +112,19 @@ Route::get('/supplier-invoices/{supplierInvoice}/edit', [SupplierInvoiceControll
     ->name('supplier-invoices.edit');
 
 Route::put('/supplier-invoices/{supplierInvoice}', [SupplierInvoiceController::class, 'update'])
-    ->middleware('permission:'.SystemPermission::SupplierInvoicesCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SupplierInvoicesCreate->value])
     ->name('supplier-invoices.update');
 
 Route::post('/supplier-invoices/{supplierInvoice}/cancel', [SupplierInvoiceController::class, 'cancel'])
-    ->middleware('permission:'.SystemPermission::SupplierInvoicesCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SupplierInvoicesCreate->value])
     ->name('supplier-invoices.cancel');
 
 Route::post('/supplier-invoices/{supplierInvoice}/post', [SupplierInvoiceController::class, 'post'])
-    ->middleware('permission:'.SystemPermission::SupplierInvoicesPost->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SupplierInvoicesPost->value])
     ->name('supplier-invoices.post');
 
 Route::post('/supplier-invoices/{supplierInvoice}/void', [SupplierInvoiceController::class, 'void'])
-    ->middleware('permission:'.SystemPermission::SupplierInvoicesVoid->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SupplierInvoicesVoid->value])
     ->name('supplier-invoices.void');
 
 Route::get('/supplier-payments', [SupplierPaymentController::class, 'index'])
@@ -132,9 +132,9 @@ Route::get('/supplier-payments', [SupplierPaymentController::class, 'index'])
     ->name('supplier-payments.index');
 
 Route::post('/supplier-invoices/{supplierInvoice}/payments', [SupplierPaymentController::class, 'store'])
-    ->middleware('permission:'.SystemPermission::SupplierPaymentsCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SupplierPaymentsCreate->value])
     ->name('supplier-invoices.payments.store');
 
 Route::post('/supplier-payments/{supplierPayment}/void', [SupplierPaymentController::class, 'void'])
-    ->middleware('permission:'.SystemPermission::SupplierPaymentsVoid->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SupplierPaymentsVoid->value])
     ->name('supplier-payments.void');

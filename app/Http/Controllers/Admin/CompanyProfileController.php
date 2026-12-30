@@ -39,7 +39,7 @@ class CompanyProfileController extends Controller
     public function update(UpdateCompanyProfileRequest $request): RedirectResponse
     {
         $validated = $request->validated();
-        $profile = CompanyProfile::current();
+        CompanyProfile::current();
 
         $data = [
             'name' => $validated['name'],
@@ -53,7 +53,6 @@ class CompanyProfileController extends Controller
         }
 
         if ($request->hasFile('logo')) {
-            $previousLogoPath = $profile->logo_path;
             $newLogoPath = $request->file('logo')->store('company-logos', 'public');
 
             if ($newLogoPath === false) {
@@ -63,9 +62,14 @@ class CompanyProfileController extends Controller
             }
 
             $data['logo_path'] = $newLogoPath;
+            $previousLogoPath = null;
 
             try {
-                DB::transaction(fn () => $profile->update($data));
+                DB::transaction(function () use ($data, &$previousLogoPath): void {
+                    $profile = CompanyProfile::query()->whereKey(1)->lockForUpdate()->firstOrFail();
+                    $previousLogoPath = $profile->logo_path;
+                    $profile->update($data);
+                });
             } catch (Throwable $exception) {
                 rescue(fn () => Storage::disk('public')->delete($newLogoPath), report: false);
 
@@ -76,7 +80,10 @@ class CompanyProfileController extends Controller
                 Storage::disk('public')->delete($previousLogoPath);
             }
         } else {
-            $profile->update($data);
+            DB::transaction(function () use ($data): void {
+                $profile = CompanyProfile::query()->whereKey(1)->lockForUpdate()->firstOrFail();
+                $profile->update($data);
+            });
         }
 
         return redirect()->route('admin.company-profile.edit')
@@ -85,11 +92,19 @@ class CompanyProfileController extends Controller
 
     public function destroyLogo(): RedirectResponse
     {
-        $profile = CompanyProfile::current();
-        $previousLogoPath = $profile->logo_path;
+        CompanyProfile::current();
+        $previousLogoPath = null;
+
+        DB::transaction(function () use (&$previousLogoPath): void {
+            $profile = CompanyProfile::query()->whereKey(1)->lockForUpdate()->firstOrFail();
+            $previousLogoPath = $profile->logo_path;
+
+            if ($previousLogoPath !== null) {
+                $profile->update(['logo_path' => null]);
+            }
+        });
 
         if ($previousLogoPath !== null) {
-            $profile->update(['logo_path' => null]);
             Storage::disk('public')->delete($previousLogoPath);
         }
 

@@ -24,7 +24,7 @@ Route::get('/transfers/create', [StockTransferController::class, 'create'])
     ->name('transfers.create');
 
 Route::post('/transfers', [StockTransferController::class, 'store'])
-    ->middleware('permission:'.SystemPermission::StockTransfersCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockTransfersCreate->value])
     ->name('transfers.store');
 
 Route::get('/transfers/{transfer}', [StockTransferController::class, 'show'])
@@ -36,23 +36,23 @@ Route::get('/transfers/{transfer}/edit', [StockTransferController::class, 'edit'
     ->name('transfers.edit');
 
 Route::put('/transfers/{transfer}', [StockTransferController::class, 'update'])
-    ->middleware('permission:'.SystemPermission::StockTransfersCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockTransfersCreate->value])
     ->name('transfers.update');
 
 Route::post('/transfers/{transfer}/cancel', [StockTransferController::class, 'cancel'])
-    ->middleware('permission:'.SystemPermission::StockTransfersCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockTransfersCreate->value])
     ->name('transfers.cancel');
 
 Route::post('/transfers/{transfer}/ship', [StockTransferController::class, 'ship'])
-    ->middleware('permission:'.SystemPermission::StockTransfersShip->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockTransfersShip->value])
     ->name('transfers.ship');
 
 Route::post('/transfers/{transfer}/receive', [StockTransferController::class, 'receive'])
-    ->middleware('permission:'.SystemPermission::StockTransfersReceive->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockTransfersReceive->value])
     ->name('transfers.receive');
 
 Route::post('/transfers/{transfer}/cancel-in-transit', [StockTransferController::class, 'cancelInTransit'])
-    ->middleware('permission:'.SystemPermission::StockTransfersCancelInTransit->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockTransfersCancelInTransit->value])
     ->name('transfers.cancel-in-transit');
 
 Route::get('/stock-opnames', [StockOpnameController::class, 'index'])
@@ -64,7 +64,7 @@ Route::get('/stock-opnames/create', [StockOpnameController::class, 'create'])
     ->name('stock-opnames.create');
 
 Route::post('/stock-opnames', [StockOpnameController::class, 'store'])
-    ->middleware('permission:'.SystemPermission::StockOpnamesCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockOpnamesCreate->value])
     ->name('stock-opnames.store');
 
 Route::get('/stock-opnames/{stockOpname}', [StockOpnameController::class, 'show'])
@@ -76,21 +76,21 @@ Route::get('/stock-opnames/{stockOpname}/edit', [StockOpnameController::class, '
     ->name('stock-opnames.edit');
 
 Route::put('/stock-opnames/{stockOpname}', [StockOpnameController::class, 'update'])
-    ->middleware('permission:'.SystemPermission::StockOpnamesCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockOpnamesCreate->value])
     ->name('stock-opnames.update');
 
 Route::post('/stock-opnames/{stockOpname}/cancel', [StockOpnameController::class, 'cancel'])
-    ->middleware('permission:'.SystemPermission::StockOpnamesCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockOpnamesCreate->value])
     ->name('stock-opnames.cancel');
 
 Route::post('/stock-opnames/{stockOpname}/submit', [StockOpnameController::class, 'submit'])
-    ->middleware('permission:'.SystemPermission::StockOpnamesCreate->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockOpnamesCreate->value])
     ->name('stock-opnames.submit');
 
 Route::post('/stock-opnames/{stockOpname}/approve', [StockOpnameController::class, 'approve'])
-    ->middleware('permission:'.SystemPermission::StockOpnamesApprove->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockOpnamesApprove->value])
     ->name('stock-opnames.approve');
 
 Route::post('/stock-opnames/{stockOpname}/reject', [StockOpnameController::class, 'reject'])
-    ->middleware('permission:'.SystemPermission::StockOpnamesApprove->value)
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockOpnamesApprove->value])
     ->name('stock-opnames.reject');
