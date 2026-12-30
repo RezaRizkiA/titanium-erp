@@ -3,6 +3,7 @@
 namespace Tests\Feature\Core;
 
 use Illuminate\Console\Scheduling\Schedule as ConsoleSchedule;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schedule;
 use Tests\TestCase;
@@ -178,5 +179,112 @@ class OpsHygieneAndScheduleTest extends TestCase
 
         $restoreSyntax = Process::run(['bash', '-n', $restoreScript]);
         $this->assertTrue($restoreSyntax->successful(), $restoreSyntax->errorOutput());
+    }
+
+    public function test_restore_script_uses_atomic_pg_restore_flags_and_validates_sha256_filename(): void
+    {
+        $restoreScript = base_path('scripts/restore-db.sh');
+        $content = file_get_contents($restoreScript);
+        $this->assertIsString($content);
+
+        $this->assertStringContainsString(
+            'pg_restore --exit-on-error --no-owner --no-privileges -U "$DB_USERNAME" -d "$VERIFY_DB"',
+            $content,
+        );
+        $this->assertStringContainsString(
+            'pg_restore --clean --if-exists --single-transaction --exit-on-error --no-owner --no-privileges -U "$DB_USERNAME" -d "$DB_DATABASE"',
+            $content,
+        );
+
+        $tmpDir = sys_get_temp_dir().'/titanium-restore-test-'.bin2hex(random_bytes(6));
+        File::makeDirectory($tmpDir.'/bin', 0700, true);
+
+        try {
+            $composeFile = $tmpDir.'/docker-compose.yml';
+            $dumpFile = $tmpDir.'/titanium_erp_20261230T000000Z.dump';
+            $checksumFile = $dumpFile.'.sha256';
+            $argsLog = $tmpDir.'/docker-args.log';
+            $stubDocker = $tmpDir.'/bin/docker';
+
+            file_put_contents($composeFile, "services: {}\n");
+            file_put_contents($dumpFile, "dummy-dump-content\n");
+            $hash = hash_file('sha256', $dumpFile);
+            $this->assertIsString($hash);
+
+            file_put_contents($stubDocker, <<<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "${STUB_DOCKER_LOG}"
+if [[ "$*" == *"to_regclass('public."* ]]; then
+    printf 't\n'
+fi
+exit 0
+SH);
+            chmod($stubDocker, 0700);
+
+            $env = [
+                'PATH' => $tmpDir.'/bin:'.(getenv('PATH') ?: '/usr/bin:/bin'),
+                'COMPOSE_FILE' => $composeFile,
+                'DB_DATABASE' => 'titanium_erp',
+                'DB_USERNAME' => 'titanium_erp',
+                'STUB_DOCKER_LOG' => $argsLog,
+            ];
+
+            // Mismatched text-mode filename must be rejected before invoking docker.
+            file_put_contents($checksumFile, "{$hash}  other_backup.dump\n");
+            $mismatchText = Process::env($env)->run(['bash', $restoreScript, $dumpFile, '--confirm']);
+            $this->assertFalse($mismatchText->successful());
+            $this->assertStringContainsString('does not match dump filename', $mismatchText->errorOutput());
+            $this->assertFileDoesNotExist($argsLog);
+
+            // Mismatched binary-mode filename must be rejected before invoking docker.
+            file_put_contents($checksumFile, "{$hash} *other_backup.dump\n");
+            $mismatchBinary = Process::env($env)->run(['bash', $restoreScript, $dumpFile, '--confirm']);
+            $this->assertFalse($mismatchBinary->successful());
+            $this->assertStringContainsString('does not match dump filename', $mismatchBinary->errorOutput());
+            $this->assertFileDoesNotExist($argsLog);
+
+            // Multiple entries must be rejected.
+            file_put_contents(
+                $checksumFile,
+                "{$hash}  ".basename($dumpFile)."\n{$hash}  extra.dump\n",
+            );
+            $multipleEntries = Process::env($env)->run(['bash', $restoreScript, $dumpFile, '--confirm']);
+            $this->assertFalse($multipleEntries->successful());
+            $this->assertStringContainsString('must contain exactly one entry', $multipleEntries->errorOutput());
+            $this->assertFileDoesNotExist($argsLog);
+
+            // Invalid entry format must be rejected.
+            file_put_contents($checksumFile, "not-a-valid-sha256-line\n");
+            $invalidFormat = Process::env($env)->run(['bash', $restoreScript, $dumpFile, '--confirm']);
+            $this->assertFalse($invalidFormat->successful());
+            $this->assertStringContainsString('invalid SHA-256 entry', $invalidFormat->errorOutput());
+            $this->assertFileDoesNotExist($argsLog);
+
+            // Valid binary-mode entry succeeds and passes atomic pg_restore flags on --confirm.
+            file_put_contents($checksumFile, "{$hash} *".basename($dumpFile)."\n");
+            $validConfirm = Process::env($env)->run(['bash', $restoreScript, $dumpFile, '--confirm']);
+            $this->assertTrue($validConfirm->successful(), $validConfirm->errorOutput());
+            $confirmLog = file_get_contents($argsLog);
+            $this->assertIsString($confirmLog);
+            $this->assertStringContainsString(
+                'pg_restore --clean --if-exists --single-transaction --exit-on-error --no-owner --no-privileges',
+                $confirmLog,
+            );
+
+            // Valid text-mode entry succeeds and passes --exit-on-error on --verify-only.
+            @unlink($argsLog);
+            file_put_contents($checksumFile, "{$hash}  ".basename($dumpFile)."\n");
+            $validVerify = Process::env($env)->run(['bash', $restoreScript, $dumpFile, '--verify-only']);
+            $this->assertTrue($validVerify->successful(), $validVerify->errorOutput());
+            $verifyLog = file_get_contents($argsLog);
+            $this->assertIsString($verifyLog);
+            $this->assertStringContainsString(
+                'pg_restore --exit-on-error --no-owner --no-privileges',
+                $verifyLog,
+            );
+        } finally {
+            File::deleteDirectory($tmpDir);
+        }
     }
 }

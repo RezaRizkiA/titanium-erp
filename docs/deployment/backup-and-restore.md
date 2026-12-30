@@ -122,9 +122,9 @@ cd /home/al/app_laravel/titanium-erp
 Yang dilakukan script pada mode `--verify-only`:
 
 1. Memvalidasi file dump ada dan tidak kosong.
-2. Memverifikasi checksum dari `<NAMA_FILE>.dump.sha256` jika tersedia (pada mode `--verify-only`, file `.sha256` yang hilang hanya memunculkan peringatan; gunakan `--skip-checksum` untuk melewati verifikasi secara eksplisit).
+2. Memverifikasi bahwa `<NAMA_FILE>.dump.sha256` (jika tersedia) berisi tepat satu entri SHA-256 valid yang nama file targetnya cocok persis dengan nama file dump (mendukung format teks `  <file>` dan biner `*<file>`), lalu memverifikasi checksum-nya (pada mode `--verify-only`, file `.sha256` yang hilang hanya memunculkan peringatan; gunakan `--skip-checksum` untuk melewati verifikasi secara eksplisit).
 3. Membuat database sementara `<DB_DATABASE>_verify_<UTC_TIMESTAMP>_<PID>`.
-4. Menjalankan `pg_restore --no-owner --no-privileges` ke database sementara.
+4. Menjalankan `pg_restore --exit-on-error --no-owner --no-privileges` ke database sementara.
 5. Memastikan tabel inti (`public.users` dan `public.company_profiles`) tersedia.
 6. Menghapus database sementara secara otomatis melalui `EXIT` trap (`DROP DATABASE IF EXISTS ... WITH (FORCE)`), baik saat berhasil maupun gagal.
 
@@ -132,7 +132,7 @@ Yang dilakukan script pada mode `--verify-only`:
 
 ## 5. Disaster Recovery / Restore Live (`--confirm`)
 
-> **Peringatan:** Mode `--confirm` menjalankan `pg_restore --clean --if-exists --no-owner --no-privileges` langsung ke database produksi (`DB_DATABASE`). Script menolak restore live jika flag `--confirm` tidak diberikan atau jika file `<NAMA_FILE>.dump.sha256` tidak ditemukan (kecuali flag eksplisit `--skip-checksum` diberikan).
+> **Peringatan:** Mode `--confirm` menjalankan `pg_restore --clean --if-exists --single-transaction --exit-on-error --no-owner --no-privileges` langsung ke database produksi (`DB_DATABASE`). Karena memakai `--single-transaction --exit-on-error`, seluruh proses restore berjalan secara atomik dalam satu transaksi (bila terjadi error di tengah proses, perubahan di-rollback). Script menolak restore live jika flag `--confirm` tidak diberikan, jika file `<NAMA_FILE>.dump.sha256` tidak ditemukan, atau jika isi `.sha256` tidak berisi tepat satu entri valid yang nama file targetnya cocok dengan `<NAMA_FILE>.dump` (kecuali flag eksplisit `--skip-checksum` diberikan).
 
 Langkah pemulihan:
 

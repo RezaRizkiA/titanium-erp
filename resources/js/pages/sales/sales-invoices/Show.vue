@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useIdempotencyKey } from '@/composables/useIdempotencyKey';
+import { hasFlashError, useIdempotencyKey } from '@/composables/useIdempotencyKey';
 import { usePermission } from '@/composables/usePermission';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { formatCurrency, formatPaymentTerms } from '@/lib/formatters';
@@ -263,7 +263,11 @@ const submitRecordPayment = (): void => {
     paymentForm.post(route('sales.sales-invoices.payments.store', { salesInvoice: props.invoice.id }), {
         preserveScroll: true,
         headers: idempotency.headers(),
-        onSuccess: () => {
+        onSuccess: (page) => {
+            if (hasFlashError(page)) {
+                return;
+            }
+
             idempotency.rotate();
             showRecordPaymentDialog.value = false;
             paymentForm.reset();
@@ -992,6 +996,14 @@ const statusBadgeClass = (status: string): string => {
                     </DialogDescription>
                 </DialogHeader>
                 <form class="space-y-4" @submit.prevent="submitRecordPayment">
+                    <div
+                        v-if="flashError"
+                        class="flex items-center gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                    >
+                        <XCircle class="h-4 w-4 shrink-0" />
+                        <span>{{ flashError }}</span>
+                    </div>
+
                     <div
                         v-if="paymentStatusError"
                         class="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"

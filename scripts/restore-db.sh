@@ -14,8 +14,9 @@ Options:
                    (users, company_profiles), and drop the temporary database.
                    Does not modify the live database.
   --confirm        Restore into the live database specified by DB_DATABASE
-                   using pg_restore --clean --if-exists. Requires a matching
-                   <dump-file>.sha256 unless --skip-checksum is passed.
+                   using pg_restore --clean --if-exists --single-transaction
+                   --exit-on-error. Requires a matching <dump-file>.sha256
+                   unless --skip-checksum is passed.
   --skip-checksum  Skip SHA-256 checksum verification (use only when the
                    .sha256 sidecar file is intentionally unavailable).
   -h, --help       Show this help message.
@@ -79,6 +80,44 @@ load_default() {
     fi
 
     printf -v "$var_name" '%s' "$fallback"
+}
+
+verify_checksum_file() {
+    local checksum_file="$1"
+    local expected_name="$2"
+    local line checksum_target
+    local entry_count=0
+    local entry_pattern='^[0-9a-fA-F]{64} [ *](.+)$'
+
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        [[ -z "$line" ]] && continue
+
+        if [[ ! "$line" =~ $entry_pattern ]]; then
+            echo "Error: checksum file '${checksum_file}' contains an invalid SHA-256 entry." >&2
+            return 1
+        fi
+
+        checksum_target="${BASH_REMATCH[1]}"
+        entry_count=$((entry_count + 1))
+
+        if [[ $entry_count -gt 1 ]]; then
+            echo "Error: checksum file '${checksum_file}' must contain exactly one entry." >&2
+            return 1
+        fi
+
+        if [[ "$checksum_target" != "$expected_name" ]]; then
+            echo "Error: checksum target '${checksum_target}' in '${checksum_file}' does not match dump filename '${expected_name}'." >&2
+            return 1
+        fi
+    done < "$checksum_file"
+
+    if [[ $entry_count -ne 1 ]]; then
+        echo "Error: checksum file '${checksum_file}' must contain exactly one valid SHA-256 entry." >&2
+        return 1
+    fi
+
+    return 0
 }
 
 MODE=""
@@ -188,6 +227,7 @@ if [[ ! -f "$COMPOSE_FILE" ]]; then
 fi
 
 DUMP_DIR="$(cd -- "$(dirname -- "$DUMP_FILE")" && pwd)"
+DUMP_BASENAME="$(basename -- "$DUMP_FILE")"
 CHECKSUM_FILE="${DUMP_FILE}.sha256"
 
 if [[ $SKIP_CHECKSUM -eq 1 ]]; then
@@ -195,6 +235,7 @@ if [[ $SKIP_CHECKSUM -eq 1 ]]; then
 elif [[ -f "$CHECKSUM_FILE" ]]; then
     CHECKSUM_BASENAME="$(basename -- "$CHECKSUM_FILE")"
     echo "Verifying SHA-256 checksum from '${CHECKSUM_FILE}'..."
+    verify_checksum_file "$CHECKSUM_FILE" "$DUMP_BASENAME"
     if command -v sha256sum >/dev/null 2>&1; then
         (cd -- "$DUMP_DIR" && sha256sum -c -- "$CHECKSUM_BASENAME")
     elif command -v shasum >/dev/null 2>&1; then
@@ -245,7 +286,7 @@ if [[ "$MODE" == "verify" ]]; then
 
     echo "Restoring dump into temporary database '${VERIFY_DB}'..."
     docker compose -f "$COMPOSE_FILE" exec -T db \
-        pg_restore --no-owner --no-privileges -U "$DB_USERNAME" -d "$VERIFY_DB" < "$DUMP_FILE"
+        pg_restore --exit-on-error --no-owner --no-privileges -U "$DB_USERNAME" -d "$VERIFY_DB" < "$DUMP_FILE"
 
     for table in users company_profiles; do
         EXISTS="$(docker compose -f "$COMPOSE_FILE" exec -T db \
@@ -265,7 +306,7 @@ fi
 
 echo "Restoring dump '${DUMP_FILE}' into live database '${DB_DATABASE}'..."
 docker compose -f "$COMPOSE_FILE" exec -T db \
-    pg_restore --clean --if-exists --no-owner --no-privileges -U "$DB_USERNAME" -d "$DB_DATABASE" < "$DUMP_FILE"
+    pg_restore --clean --if-exists --single-transaction --exit-on-error --no-owner --no-privileges -U "$DB_USERNAME" -d "$DB_DATABASE" < "$DUMP_FILE"
 
 echo "Live restore completed for database '${DB_DATABASE}'."
 echo "Next steps: start app/scheduler if stopped and verify http://127.0.0.1:\${APP_PORT:-8090}/up."

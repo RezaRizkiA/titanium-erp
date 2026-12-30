@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useIdempotencyKey } from '@/composables/useIdempotencyKey';
+import { hasFlashError, useIdempotencyKey } from '@/composables/useIdempotencyKey';
 import { Link, useForm } from '@inertiajs/vue3';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-vue-next';
 import { computed } from 'vue';
@@ -222,7 +222,13 @@ const submit = (): void => {
     } else {
         transformed.post(props.submitUrl, {
             headers: idempotency.headers(),
-            onSuccess: () => idempotency.rotate(),
+            onSuccess: (page) => {
+                if (hasFlashError(page)) {
+                    return;
+                }
+
+                idempotency.rotate();
+            },
         });
     }
 };

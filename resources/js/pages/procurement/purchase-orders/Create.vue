@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useIdempotencyKey } from '@/composables/useIdempotencyKey';
+import { hasFlashError, useIdempotencyKey } from '@/composables/useIdempotencyKey';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { formatCurrency, formatPaymentTerms } from '@/lib/formatters';
 import { type BreadcrumbItem, type SharedData } from '@/types';
@@ -179,7 +179,13 @@ const submit = (): void => {
         })),
     })).post(route('procurement.purchase-orders.store'), {
         headers: idempotency.headers(),
-        onSuccess: () => idempotency.rotate(),
+        onSuccess: (page) => {
+            if (hasFlashError(page)) {
+                return;
+            }
+
+            idempotency.rotate();
+        },
     });
 };
 </script>
