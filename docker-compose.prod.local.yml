@@ -1,0 +1,15 @@
+name: titanium-erp-prod-local
+
+services:
+  db:
+    container_name: titanium_erp_prod_local_db
+
+  app:
+    container_name: titanium_erp_prod_local_app
+    env_file: !override
+      - .env.docker-prod-local
+
+  scheduler:
+    container_name: titanium_erp_prod_local_scheduler
+    env_file: !override
+      - .env.docker-prod-local
