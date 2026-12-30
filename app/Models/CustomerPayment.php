@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\CustomerPaymentStatus;
 use App\Enums\PaymentMethod;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -70,5 +71,45 @@ class CustomerPayment extends Model
     public function voider(): BelongsTo
     {
         return $this->belongsTo(User::class, 'voided_by');
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeVisibleTo(Builder $query, User $user): Builder
+    {
+        $ids = $user->accessibleWarehouseIds();
+
+        if ($ids === null) {
+            return $query;
+        }
+
+        if ($ids === []) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->whereHas('salesInvoice.salesOrder', static function (Builder $soQuery) use ($ids): void {
+            $soQuery->whereIn($soQuery->qualifyColumn('warehouse_id'), $ids);
+        });
+    }
+
+    public function isVisibleTo(User $user): bool
+    {
+        if ($user->hasAllWarehouseAccess()) {
+            return true;
+        }
+
+        if ($this->relationLoaded('salesInvoice') && $this->salesInvoice?->relationLoaded('salesOrder')) {
+            $warehouseId = $this->salesInvoice->salesOrder?->warehouse_id;
+        } else {
+            $warehouseId = SalesOrder::query()
+                ->whereIn('id', SalesInvoice::query()
+                    ->select('sales_order_id')
+                    ->whereKey($this->sales_invoice_id))
+                ->value('warehouse_id');
+        }
+
+        return $warehouseId !== null && $user->canAccessWarehouse((int) $warehouseId);
     }
 }

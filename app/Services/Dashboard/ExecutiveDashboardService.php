@@ -73,6 +73,7 @@ class ExecutiveDashboardService
      * @return array{
      *     period: string,
      *     period_range: array{start: string, end: string, label: string},
+     *     is_warehouse_scoped: bool,
      *     sales_kpis: array{
      *         net_sales_dpp: string,
      *         invoice_count: int,
@@ -131,24 +132,26 @@ class ExecutiveDashboardService
         $canViewMargin = $canViewSalesInvoices && $user->can(SystemPermission::SalesInvoicesViewMargin->value);
         $canViewSupplierInvoices = $user->can(SystemPermission::SupplierInvoicesView->value);
         $canViewInventoryStocks = $user->can(SystemPermission::InventoryStocksView->value);
+        $accessibleWarehouseIds = $user->accessibleWarehouseIds();
 
         return [
             'period' => $normalizedPeriod,
             'period_range' => $periodRange,
+            'is_warehouse_scoped' => $accessibleWarehouseIds !== null,
             'sales_kpis' => $canViewSalesInvoices
-                ? $this->buildSalesKpis($periodRange['start'], $periodRange['end'], $todayString, $canViewMargin)
+                ? $this->buildSalesKpis($periodRange['start'], $periodRange['end'], $todayString, $canViewMargin, $accessibleWarehouseIds)
                 : null,
             'procurement_kpis' => $canViewSupplierInvoices
-                ? $this->buildProcurementKpis($todayString)
+                ? $this->buildProcurementKpis($todayString, $accessibleWarehouseIds)
                 : null,
             'inventory_kpis' => $canViewInventoryStocks
                 ? $this->inventoryStockQueryService->summary($user)
                 : null,
             'monthly_trend' => ($canViewSalesInvoices || $canViewSupplierInvoices)
-                ? $this->buildMonthlyTrend($today, $canViewSalesInvoices, $canViewSupplierInvoices, $canViewMargin)
+                ? $this->buildMonthlyTrend($today, $canViewSalesInvoices, $canViewSupplierInvoices, $canViewMargin, $accessibleWarehouseIds)
                 : null,
             'top_customers' => $canViewSalesInvoices
-                ? $this->buildTopCustomers($periodRange['start'], $periodRange['end'])
+                ? $this->buildTopCustomers($periodRange['start'], $periodRange['end'], $accessibleWarehouseIds)
                 : null,
             'stock_attention' => $canViewInventoryStocks
                 ? $this->inventoryStockQueryService->attentionItems($user, 8)
@@ -193,6 +196,7 @@ class ExecutiveDashboardService
     }
 
     /**
+     * @param  list<int>|null  $accessibleWarehouseIds
      * @return array{
      *     net_sales_dpp: string,
      *     invoice_count: int,
@@ -202,16 +206,43 @@ class ExecutiveDashboardService
      *     margin: array{total_cogs: string, gross_profit: string, gross_margin_percent: string|null}|null
      * }
      */
-    private function buildSalesKpis(string $startDate, string $endDate, string $today, bool $canViewMargin): array
-    {
+    private function buildSalesKpis(
+        string $startDate,
+        string $endDate,
+        string $today,
+        bool $canViewMargin,
+        ?array $accessibleWarehouseIds,
+    ): array {
+        if ($accessibleWarehouseIds === []) {
+            return [
+                'net_sales_dpp' => '0.00',
+                'invoice_count' => 0,
+                'outstanding_ar' => '0.00',
+                'overdue_ar' => '0.00',
+                'overdue_count' => 0,
+                'margin' => $canViewMargin
+                    ? [
+                        'total_cogs' => '0.00',
+                        'gross_profit' => '0.00',
+                        'gross_margin_percent' => null,
+                    ]
+                    : null,
+            ];
+        }
+
         $periodQuery = DB::table('sales_invoices')
-            ->whereIn('status', self::POSTED_SALES_STATUSES)
-            ->whereBetween('invoice_date', [$startDate, $endDate])
-            ->selectRaw('COALESCE(SUM(subtotal), 0) AS net_sales_dpp')
+            ->whereIn('sales_invoices.status', self::POSTED_SALES_STATUSES)
+            ->whereBetween('sales_invoices.invoice_date', [$startDate, $endDate])
+            ->selectRaw('COALESCE(SUM(sales_invoices.subtotal), 0) AS net_sales_dpp')
             ->selectRaw('COUNT(*) AS invoice_count');
 
+        if ($accessibleWarehouseIds !== null) {
+            $periodQuery->join('sales_orders', 'sales_orders.id', '=', 'sales_invoices.sales_order_id')
+                ->whereIn('sales_orders.warehouse_id', $accessibleWarehouseIds);
+        }
+
         if ($canViewMargin) {
-            $periodQuery->selectRaw('COALESCE(SUM(total_cogs), 0) AS total_cogs');
+            $periodQuery->selectRaw('COALESCE(SUM(sales_invoices.total_cogs), 0) AS total_cogs');
         }
 
         $periodRow = $periodQuery->first();
@@ -219,12 +250,18 @@ class ExecutiveDashboardService
         $netSalesDpp = $this->formatMoney($periodRow->net_sales_dpp ?? '0');
         $invoiceCount = (int) ($periodRow->invoice_count ?? 0);
 
-        $arRow = DB::table('sales_invoices')
-            ->whereIn('status', self::UNPAID_SALES_STATUSES)
-            ->selectRaw('COALESCE(SUM(grand_total - paid_amount), 0) AS outstanding_ar')
-            ->selectRaw('COALESCE(SUM(CASE WHEN due_date < ? THEN grand_total - paid_amount ELSE 0 END), 0) AS overdue_ar', [$today])
-            ->selectRaw('COALESCE(SUM(CASE WHEN due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_count', [$today])
-            ->first();
+        $arQuery = DB::table('sales_invoices')
+            ->whereIn('sales_invoices.status', self::UNPAID_SALES_STATUSES)
+            ->selectRaw('COALESCE(SUM(sales_invoices.grand_total - sales_invoices.paid_amount), 0) AS outstanding_ar')
+            ->selectRaw('COALESCE(SUM(CASE WHEN sales_invoices.due_date < ? THEN sales_invoices.grand_total - sales_invoices.paid_amount ELSE 0 END), 0) AS overdue_ar', [$today])
+            ->selectRaw('COALESCE(SUM(CASE WHEN sales_invoices.due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_count', [$today]);
+
+        if ($accessibleWarehouseIds !== null) {
+            $arQuery->join('sales_orders', 'sales_orders.id', '=', 'sales_invoices.sales_order_id')
+                ->whereIn('sales_orders.warehouse_id', $accessibleWarehouseIds);
+        }
+
+        $arRow = $arQuery->first();
 
         $margin = null;
         if ($canViewMargin) {
@@ -249,16 +286,31 @@ class ExecutiveDashboardService
     }
 
     /**
+     * @param  list<int>|null  $accessibleWarehouseIds
      * @return array{outstanding_ap: string, overdue_ap: string, overdue_count: int}
      */
-    private function buildProcurementKpis(string $today): array
+    private function buildProcurementKpis(string $today, ?array $accessibleWarehouseIds): array
     {
-        $apRow = DB::table('supplier_invoices')
-            ->whereIn('status', self::UNPAID_SUPPLIER_STATUSES)
-            ->selectRaw('COALESCE(SUM(grand_total - paid_amount), 0) AS outstanding_ap')
-            ->selectRaw('COALESCE(SUM(CASE WHEN due_date < ? THEN grand_total - paid_amount ELSE 0 END), 0) AS overdue_ap', [$today])
-            ->selectRaw('COALESCE(SUM(CASE WHEN due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_count', [$today])
-            ->first();
+        if ($accessibleWarehouseIds === []) {
+            return [
+                'outstanding_ap' => '0.00',
+                'overdue_ap' => '0.00',
+                'overdue_count' => 0,
+            ];
+        }
+
+        $apQuery = DB::table('supplier_invoices')
+            ->whereIn('supplier_invoices.status', self::UNPAID_SUPPLIER_STATUSES)
+            ->selectRaw('COALESCE(SUM(supplier_invoices.grand_total - supplier_invoices.paid_amount), 0) AS outstanding_ap')
+            ->selectRaw('COALESCE(SUM(CASE WHEN supplier_invoices.due_date < ? THEN supplier_invoices.grand_total - supplier_invoices.paid_amount ELSE 0 END), 0) AS overdue_ap', [$today])
+            ->selectRaw('COALESCE(SUM(CASE WHEN supplier_invoices.due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_count', [$today]);
+
+        if ($accessibleWarehouseIds !== null) {
+            $apQuery->join('purchase_orders', 'purchase_orders.id', '=', 'supplier_invoices.purchase_order_id')
+                ->whereIn('purchase_orders.warehouse_id', $accessibleWarehouseIds);
+        }
+
+        $apRow = $apQuery->first();
 
         return [
             'outstanding_ap' => $this->formatMoney($apRow->outstanding_ap ?? '0'),
@@ -268,6 +320,7 @@ class ExecutiveDashboardService
     }
 
     /**
+     * @param  list<int>|null  $accessibleWarehouseIds
      * @return list<array{
      *     month_key: string,
      *     label: string,
@@ -281,6 +334,7 @@ class ExecutiveDashboardService
         bool $canViewSalesInvoices,
         bool $canViewSupplierInvoices,
         bool $canViewMargin,
+        ?array $accessibleWarehouseIds,
     ): array {
         $currentMonthStart = $today->copy()->startOfMonth();
         $trendStartDate = $currentMonthStart->copy()->subMonthsNoOverflow(5)->toDateString();
@@ -300,19 +354,28 @@ class ExecutiveDashboardService
             ];
         }
 
+        if ($accessibleWarehouseIds === []) {
+            return array_values($months);
+        }
+
         if ($canViewSalesInvoices) {
             $salesTrendQuery = DB::table('sales_invoices')
-                ->whereIn('status', self::POSTED_SALES_STATUSES)
-                ->whereBetween('invoice_date', [$trendStartDate, $trendEndDate])
-                ->selectRaw("TO_CHAR(invoice_date, 'YYYY-MM') AS month_key")
-                ->selectRaw('COALESCE(SUM(subtotal), 0) AS sales_dpp');
+                ->whereIn('sales_invoices.status', self::POSTED_SALES_STATUSES)
+                ->whereBetween('sales_invoices.invoice_date', [$trendStartDate, $trendEndDate])
+                ->selectRaw("TO_CHAR(sales_invoices.invoice_date, 'YYYY-MM') AS month_key")
+                ->selectRaw('COALESCE(SUM(sales_invoices.subtotal), 0) AS sales_dpp');
+
+            if ($accessibleWarehouseIds !== null) {
+                $salesTrendQuery->join('sales_orders', 'sales_orders.id', '=', 'sales_invoices.sales_order_id')
+                    ->whereIn('sales_orders.warehouse_id', $accessibleWarehouseIds);
+            }
 
             if ($canViewMargin) {
-                $salesTrendQuery->selectRaw('COALESCE(SUM(total_cogs), 0) AS total_cogs');
+                $salesTrendQuery->selectRaw('COALESCE(SUM(sales_invoices.total_cogs), 0) AS total_cogs');
             }
 
             $salesRows = $salesTrendQuery
-                ->groupByRaw("TO_CHAR(invoice_date, 'YYYY-MM')")
+                ->groupByRaw("TO_CHAR(sales_invoices.invoice_date, 'YYYY-MM')")
                 ->get();
 
             foreach ($salesRows as $row) {
@@ -332,12 +395,19 @@ class ExecutiveDashboardService
         }
 
         if ($canViewSupplierInvoices) {
-            $purchaseRows = DB::table('supplier_invoices')
-                ->whereIn('status', self::POSTED_SUPPLIER_STATUSES)
-                ->whereBetween('invoice_date', [$trendStartDate, $trendEndDate])
-                ->selectRaw("TO_CHAR(invoice_date, 'YYYY-MM') AS month_key")
-                ->selectRaw('COALESCE(SUM(subtotal), 0) AS purchases_dpp')
-                ->groupByRaw("TO_CHAR(invoice_date, 'YYYY-MM')")
+            $purchaseTrendQuery = DB::table('supplier_invoices')
+                ->whereIn('supplier_invoices.status', self::POSTED_SUPPLIER_STATUSES)
+                ->whereBetween('supplier_invoices.invoice_date', [$trendStartDate, $trendEndDate])
+                ->selectRaw("TO_CHAR(supplier_invoices.invoice_date, 'YYYY-MM') AS month_key")
+                ->selectRaw('COALESCE(SUM(supplier_invoices.subtotal), 0) AS purchases_dpp');
+
+            if ($accessibleWarehouseIds !== null) {
+                $purchaseTrendQuery->join('purchase_orders', 'purchase_orders.id', '=', 'supplier_invoices.purchase_order_id')
+                    ->whereIn('purchase_orders.warehouse_id', $accessibleWarehouseIds);
+            }
+
+            $purchaseRows = $purchaseTrendQuery
+                ->groupByRaw("TO_CHAR(supplier_invoices.invoice_date, 'YYYY-MM')")
                 ->get();
 
             foreach ($purchaseRows as $row) {
@@ -354,6 +424,7 @@ class ExecutiveDashboardService
     }
 
     /**
+     * @param  list<int>|null  $accessibleWarehouseIds
      * @return list<array{
      *     customer_id: int,
      *     customer_name: string,
@@ -361,12 +432,23 @@ class ExecutiveDashboardService
      *     net_sales_dpp: string
      * }>
      */
-    private function buildTopCustomers(string $startDate, string $endDate): array
+    private function buildTopCustomers(string $startDate, string $endDate, ?array $accessibleWarehouseIds): array
     {
-        return DB::table('sales_invoices')
+        if ($accessibleWarehouseIds === []) {
+            return [];
+        }
+
+        $query = DB::table('sales_invoices')
             ->join('customers', 'customers.id', '=', 'sales_invoices.customer_id')
             ->whereIn('sales_invoices.status', self::POSTED_SALES_STATUSES)
-            ->whereBetween('sales_invoices.invoice_date', [$startDate, $endDate])
+            ->whereBetween('sales_invoices.invoice_date', [$startDate, $endDate]);
+
+        if ($accessibleWarehouseIds !== null) {
+            $query->join('sales_orders', 'sales_orders.id', '=', 'sales_invoices.sales_order_id')
+                ->whereIn('sales_orders.warehouse_id', $accessibleWarehouseIds);
+        }
+
+        return $query
             ->groupBy('sales_invoices.customer_id', 'customers.name')
             ->select([
                 'sales_invoices.customer_id',
@@ -411,6 +493,7 @@ class ExecutiveDashboardService
                 'key' => 'so_pending_credit_approval',
                 'label' => 'SO Pending Credit Approval',
                 'count' => SalesOrder::query()
+                    ->visibleTo($user)
                     ->where('status', SalesOrderStatus::PendingCreditApproval->value)
                     ->count(),
                 'href' => '/sales/sales-orders?status=pending_credit_approval',
@@ -445,6 +528,7 @@ class ExecutiveDashboardService
                 'key' => 'unbilled_posted_dos',
                 'label' => 'Unbilled Posted DOs',
                 'count' => DeliveryOrder::query()
+                    ->visibleTo($user)
                     ->where('status', DeliveryOrderStatus::Posted->value)
                     ->whereDoesntHave('salesInvoices', static fn ($q) => $q->where('sales_invoice_delivery_orders.is_active_claim', true))
                     ->count(),
@@ -457,6 +541,7 @@ class ExecutiveDashboardService
                 'key' => 'po_pending_approval',
                 'label' => 'PO Pending Approval',
                 'count' => PurchaseOrder::query()
+                    ->visibleTo($user)
                     ->where('status', PurchaseOrderStatus::PendingApproval->value)
                     ->count(),
                 'href' => '/procurement/purchase-orders?status=pending_approval',
@@ -468,6 +553,7 @@ class ExecutiveDashboardService
                 'key' => 'unbilled_posted_grs',
                 'label' => 'Unbilled Posted GRs',
                 'count' => GoodsReceipt::query()
+                    ->visibleTo($user)
                     ->where('status', GoodsReceiptStatus::Posted->value)
                     ->whereDoesntHave('supplierInvoices', static fn ($q) => $q->where('supplier_invoice_goods_receipts.is_active_claim', true))
                     ->count(),
@@ -545,6 +631,10 @@ class ExecutiveDashboardService
 
         $shortcuts = [];
         foreach ($catalog as [$permission, $label, $href]) {
+            if ($permission === SystemPermission::AuditLogsView->value && ! $user->hasAllWarehouseAccess()) {
+                continue;
+            }
+
             if ($user->can($permission)) {
                 $shortcuts[] = [
                     'label' => $label,

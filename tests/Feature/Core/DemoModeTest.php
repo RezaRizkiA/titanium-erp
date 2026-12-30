@@ -189,6 +189,7 @@ class DemoModeTest extends TestCase
 
         $this->assertFalse($sales->fresh()->is_active);
 
+        $this->flushSession();
         $this->actingAs($manager)
             ->put(route('password.update'), [
                 'current_password' => 'password',
@@ -317,7 +318,7 @@ class DemoModeTest extends TestCase
         $warehouseUser = $users['warehouse@titanium-erp.test'];
 
         $this->actingAs($admin)
-            ->put("/admin/users/{$manager->id}", [
+            ->putJson("/admin/users/{$manager->id}", [
                 'name' => 'Dewi Kusuma (Updated)',
                 'email' => '  MANAGER@TITANIUM-ERP.TEST  ',
                 'phone' => '08119998888',
@@ -325,24 +326,54 @@ class DemoModeTest extends TestCase
                 'role' => SystemRole::OperationalManager->value,
                 'has_all_warehouse_access' => true,
             ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['name', 'phone', 'position'])
+            ->assertJsonPath('errors.name.0', DemoMode::PROTECTED_ACCOUNT_MESSAGE)
+            ->assertJsonPath('errors.phone.0', DemoMode::PROTECTED_ACCOUNT_MESSAGE)
+            ->assertJsonPath('errors.position.0', DemoMode::PROTECTED_ACCOUNT_MESSAGE);
+
+        $manager->refresh();
+        $this->assertSame('Dewi Kusuma', $manager->name);
+        $this->assertSame('08111000002', $manager->phone);
+        $this->assertSame('Operational Manager', $manager->position);
+        $this->assertSame('manager@titanium-erp.test', $manager->email);
+
+        // Submitting identical values (case/whitespace-normalized email, trimmed phone/position) succeeds as a no-op
+        $this->actingAs($admin)
+            ->put("/admin/users/{$manager->id}", [
+                'name' => '  '.$manager->name.'  ',
+                'email' => '  MANAGER@TITANIUM-ERP.TEST  ',
+                'phone' => '  '.$manager->phone.'  ',
+                'position' => '  '.$manager->position.'  ',
+                'role' => SystemRole::OperationalManager->value,
+                'has_all_warehouse_access' => true,
+            ])
             ->assertRedirect(route('admin.users.index'))
             ->assertSessionHasNoErrors();
 
-        $manager->refresh();
-        $this->assertSame('Dewi Kusuma (Updated)', $manager->name);
-        $this->assertSame('08119998888', $manager->phone);
-        $this->assertSame('VP Operations', $manager->position);
-        $this->assertSame('manager@titanium-erp.test', $manager->email);
+        // Trimmed nullable phone/position matching null also succeeds as a no-op
+        $manager->forceFill(['phone' => null, 'position' => null])->save();
+        $this->actingAs($admin)
+            ->put("/admin/users/{$manager->id}", [
+                'name' => $manager->name,
+                'email' => $manager->email,
+                'phone' => '   ',
+                'position' => '',
+                'role' => SystemRole::OperationalManager->value,
+                'has_all_warehouse_access' => true,
+            ])
+            ->assertRedirect(route('admin.users.index'))
+            ->assertSessionHasNoErrors();
 
-        // Same warehouse IDs in reversed order remain allowed
+        // Same warehouse IDs in reversed order (with unchanged identity fields) remain allowed
         $warehouseUser->warehouses()->sync([$warehouses['jkt']->id, $warehouses['sby']->id]);
 
         $this->actingAs($admin)
             ->put("/admin/users/{$warehouseUser->id}", [
-                'name' => 'Andi Wijaya (Lead)',
+                'name' => $warehouseUser->name,
                 'email' => $warehouseUser->email,
-                'phone' => '08117776666',
-                'position' => 'Senior Warehouse Supervisor',
+                'phone' => $warehouseUser->phone,
+                'position' => $warehouseUser->position,
                 'role' => SystemRole::Warehouse->value,
                 'has_all_warehouse_access' => false,
                 'warehouse_ids' => [$warehouses['sby']->id, $warehouses['jkt']->id],
@@ -350,7 +381,7 @@ class DemoModeTest extends TestCase
             ->assertRedirect(route('admin.users.index'))
             ->assertSessionHasNoErrors();
 
-        $this->assertSame('Andi Wijaya (Lead)', $warehouseUser->fresh()->name);
+        $this->assertSame('Andi Wijaya', $warehouseUser->fresh()->name);
     }
 
     public function test_demo_mode_blocks_self_password_and_email_changes_on_seeded_accounts(): void
@@ -383,16 +414,28 @@ class DemoModeTest extends TestCase
 
         $this->assertSame('sales@titanium-erp.test', $sales->fresh()->email);
 
-        // Updating only name (with normalized identical email) succeeds
+        // Updating name on seeded account is also blocked in Demo Mode
+        $this->actingAs($sales)
+            ->patchJson('/settings/profile', [
+                'name' => 'Siti Rahma (Demo)',
+                'email' => '  SALES@TITANIUM-ERP.TEST  ',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['name'])
+            ->assertJsonPath('errors.name.0', DemoMode::PROTECTED_ACCOUNT_MESSAGE);
+
+        $this->assertSame('Siti Rahma', $sales->fresh()->name);
+
+        // Submitting identical name and normalized email succeeds as a no-op
         $this->actingAs($sales)
             ->patch('/settings/profile', [
-                'name' => 'Siti Rahma (Demo)',
+                'name' => '  '.$sales->name.'  ',
                 'email' => '  SALES@TITANIUM-ERP.TEST  ',
             ])
             ->assertRedirect(route('profile.edit'))
             ->assertSessionHasNoErrors();
 
-        $this->assertSame('Siti Rahma (Demo)', $sales->fresh()->name);
+        $this->assertSame('Siti Rahma', $sales->fresh()->name);
         $this->assertNotNull($sales->fresh()->email_verified_at);
     }
 
@@ -470,6 +513,7 @@ class DemoModeTest extends TestCase
         $this->assertTrue(Hash::check('TempPass456!', $visitor->fresh()->password));
         $this->assertTrue($visitor->fresh()->must_change_password);
 
+        $this->flushSession();
         $this->actingAs($visitor->fresh())
             ->put('/settings/password', [
                 'current_password' => 'TempPass456!',
@@ -482,6 +526,7 @@ class DemoModeTest extends TestCase
         $this->assertTrue(Hash::check('VisitorOwnPass789!', $visitor->fresh()->password));
         $this->assertFalse($visitor->fresh()->must_change_password);
 
+        $this->flushSession();
         $this->actingAs($visitor->fresh())
             ->patch('/settings/profile', [
                 'name' => 'Visitor Renamed',
@@ -492,6 +537,7 @@ class DemoModeTest extends TestCase
 
         $this->assertSame('visitor.updated@example.test', $visitor->fresh()->email);
 
+        $this->flushSession();
         $this->actingAs($admin)
             ->patch("/admin/users/{$visitor->id}/toggle-status")
             ->assertRedirect(route('admin.users.index'))

@@ -38,6 +38,8 @@ class AuditLogController extends Controller
 
     public function index(Request $request): Response
     {
+        abort_unless($request->user()?->hasAllWarehouseAccess(), 403, 'Audit logs are restricted to users with all-warehouses access.');
+
         $causerId = trim((string) $request->query('causer_id', ''));
         $category = trim((string) $request->query('category', ''));
         $event = trim((string) $request->query('event', ''));
@@ -77,7 +79,16 @@ class AuditLogController extends Controller
             });
 
         $users = User::query()
+            ->whereIn(
+                'id',
+                Activity::query()
+                    ->where('causer_type', User::class)
+                    ->whereNotNull('causer_id')
+                    ->select('causer_id')
+                    ->distinct(),
+            )
             ->orderBy('name')
+            ->limit(200)
             ->get(['id', 'name'])
             ->map(fn (User $user): array => [
                 'id' => $user->id,

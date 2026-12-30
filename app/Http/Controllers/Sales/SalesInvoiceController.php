@@ -36,6 +36,8 @@ class SalesInvoiceController extends Controller
 
     public function index(Request $request): Response
     {
+        /** @var User $user */
+        $user = $request->user();
         $search = QueryFilter::string($request, 'search');
         $rawStatus = QueryFilter::string($request, 'status');
         $selectedCustomerId = QueryFilter::positiveBigint(QueryFilter::string($request, 'customer_id'));
@@ -49,8 +51,8 @@ class SalesInvoiceController extends Controller
 
         [$dateFrom, $dateTo] = $this->validateDateRange($request);
 
-        // Company-wide AR KPIs: NEVER filter by accessibleWarehouseIds().
         $kpiQuery = SalesInvoice::query()
+            ->visibleTo($user)
             ->whereIn('status', [
                 SalesInvoiceStatus::Unpaid->value,
                 SalesInvoiceStatus::PartiallyPaid->value,
@@ -73,6 +75,7 @@ class SalesInvoiceController extends Controller
         ];
 
         $query = SalesInvoice::query()
+            ->visibleTo($user)
             ->with([
                 'salesOrder:id,so_number,customer_po_number,warehouse_id',
                 'salesOrder.warehouse:id,code,name',
@@ -170,14 +173,24 @@ class SalesInvoiceController extends Controller
         $canViewMargin = $user->can(SystemPermission::SalesInvoicesViewMargin->value);
         $requestedSoId = QueryFilter::positiveBigint(QueryFilter::string($request, 'sales_order_id'));
 
+        if ($requestedSoId !== null) {
+            $requestedSo = SalesOrder::query()->select(['id', 'warehouse_id'])->find($requestedSoId);
+
+            if ($requestedSo !== null && ! $user->canAccessWarehouse((int) $requestedSo->warehouse_id)) {
+                abort(403, 'You do not have access to this sales order.');
+            }
+        }
+
         $billableOrders = SalesOrder::query()
+            ->visibleTo($user)
             ->whereIn('status', [
                 SalesOrderStatus::PartiallyDelivered->value,
                 SalesOrderStatus::Delivered->value,
                 SalesOrderStatus::Closed->value,
             ])
-            ->whereHas('deliveryOrders', static function ($query): void {
-                $query->where('status', DeliveryOrderStatus::Posted->value)
+            ->whereHas('deliveryOrders', static function ($query) use ($user): void {
+                $query->visibleTo($user)
+                    ->where('status', DeliveryOrderStatus::Posted->value)
                     ->whereDoesntHave('salesInvoices', static fn ($q) => $q->where('sales_invoice_delivery_orders.is_active_claim', true));
             })
             ->with([
@@ -186,6 +199,7 @@ class SalesInvoiceController extends Controller
                 'items.product:id,sku,name,uom_id,is_active',
                 'items.product.uom:id,code',
                 'deliveryOrders' => static fn ($query) => $query
+                    ->visibleTo($user)
                     ->where('status', DeliveryOrderStatus::Posted->value)
                     ->whereDoesntHave('salesInvoices', static fn ($q) => $q->where('sales_invoice_delivery_orders.is_active_claim', true))
                     ->with('items:id,delivery_order_id,sales_order_item_id,quantity,unit_cost')
@@ -225,6 +239,8 @@ class SalesInvoiceController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        abort_unless($salesInvoice->isVisibleTo($user), 403, 'You do not have access to this sales invoice.');
+
         $canViewMargin = $user->can(SystemPermission::SalesInvoicesViewMargin->value);
 
         $salesInvoice->load([
@@ -379,6 +395,8 @@ class SalesInvoiceController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        abort_unless($salesInvoice->isVisibleTo($user), 403, 'You do not have access to this sales invoice.');
+
         $canViewMargin = $user->can(SystemPermission::SalesInvoicesViewMargin->value);
 
         if ($salesInvoice->status !== SalesInvoiceStatus::Draft) {
@@ -452,6 +470,7 @@ class SalesInvoiceController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        abort_unless($salesInvoice->isVisibleTo($user), 403, 'You do not have access to this sales invoice.');
 
         $rawReason = $request->input('cancellation_reason');
         if (is_string($rawReason)) {
@@ -473,6 +492,7 @@ class SalesInvoiceController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        abort_unless($salesInvoice->isVisibleTo($user), 403, 'You do not have access to this sales invoice.');
 
         $invoice = $this->salesInvoiceService->post($user, $salesInvoice);
 

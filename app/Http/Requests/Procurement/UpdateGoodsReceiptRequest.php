@@ -80,7 +80,7 @@ class UpdateGoodsReceiptRequest extends FormRequest
             'received_date' => ['bail', 'required', 'string', 'date_format:Y-m-d', $strictDateRule],
             'supplier_delivery_note' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:1000'],
-            'items' => ['required', 'array', 'min:1'],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.purchase_order_item_id' => ['bail', 'required', 'integer', 'distinct', 'exists:purchase_order_items,id'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:2147483647'],
             'items.*.notes' => ['nullable', 'string', 'max:255'],

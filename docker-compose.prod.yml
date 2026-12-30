@@ -12,6 +12,7 @@ networks:
 volumes:
   titanium_erp_pgdata:
   titanium_erp_storage:
+  titanium_erp_runtime:
 
 services:
   db:
@@ -49,6 +50,7 @@ services:
       PORT: "8080"
     volumes:
       - titanium_erp_storage:/app/storage/app/public
+      - titanium_erp_runtime:/app/storage/framework/runtime
     depends_on:
       db:
         condition: service_healthy
@@ -69,12 +71,13 @@ services:
     env_file: .env
     volumes:
       - titanium_erp_storage:/app/storage/app/public
+      - titanium_erp_runtime:/app/storage/framework/runtime
     depends_on:
       db:
         condition: service_healthy
     healthcheck:
       disable: true
-    mem_limit: 128m
+    mem_limit: 384m
     cpus: 0.25
     restart: unless-stopped
     networks:

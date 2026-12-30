@@ -28,6 +28,8 @@ class CustomerPaymentController extends Controller
 
     public function index(Request $request): Response
     {
+        /** @var User $user */
+        $user = $request->user();
         $search = QueryFilter::string($request, 'search');
         $rawMethod = QueryFilter::string($request, 'payment_method');
         $rawStatus = QueryFilter::string($request, 'status');
@@ -41,8 +43,8 @@ class CustomerPaymentController extends Controller
 
         [$dateFrom, $dateTo] = $this->validateDateRange($request);
 
-        // Company-wide AR Register: NEVER filter by accessibleWarehouseIds().
         $query = CustomerPayment::query()
+            ->visibleTo($user)
             ->with([
                 'salesInvoice:id,invoice_number,sales_order_id,customer_id',
                 'salesInvoice.customer:id,code,name,is_active',

@@ -33,13 +33,20 @@ class ProfileController extends Controller
         $user = $request->user();
         $validated = $request->validated();
 
-        if (
-            DemoMode::isProtectedUser($user)
-            && mb_strtolower(trim($user->email)) !== mb_strtolower(trim((string) $validated['email']))
-        ) {
-            throw ValidationException::withMessages([
-                'email' => DemoMode::guardMessage(),
-            ]);
+        if (DemoMode::isProtectedUser($user)) {
+            $errors = [];
+
+            if (mb_strtolower(trim($user->email)) !== mb_strtolower(trim((string) $validated['email']))) {
+                $errors['email'] = DemoMode::guardMessage();
+            }
+
+            if (trim((string) $user->name) !== trim((string) $validated['name'])) {
+                $errors['name'] = DemoMode::guardMessage();
+            }
+
+            if ($errors !== []) {
+                throw ValidationException::withMessages($errors);
+            }
         }
 
         $user->fill($validated);

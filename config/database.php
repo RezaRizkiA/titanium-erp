@@ -2,6 +2,11 @@
 
 use Illuminate\Support\Str;
 
+$rawPgsqlStatementTimeout = env('DB_STATEMENT_TIMEOUT');
+$pgsqlStatementTimeout = ($rawPgsqlStatementTimeout === null || $rawPgsqlStatementTimeout === '')
+    ? 15000
+    : max(0, (int) $rawPgsqlStatementTimeout);
+
 return [
 
     /*
@@ -95,6 +100,13 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => 'prefer',
+            'statement_timeout' => $pgsqlStatementTimeout,
+            'server_options' => $pgsqlStatementTimeout > 0
+                ? ['statement_timeout' => $pgsqlStatementTimeout]
+                : [],
+            'options' => extension_loaded('pdo_pgsql') ? [
+                PDO::ATTR_TIMEOUT => 5,
+            ] : [],
         ],
 
         'sqlsrv' => [

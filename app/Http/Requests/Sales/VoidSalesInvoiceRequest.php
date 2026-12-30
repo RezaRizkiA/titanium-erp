@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Sales;
 
 use App\Enums\SystemPermission;
+use App\Models\SalesInvoice;
 use Illuminate\Foundation\Http\FormRequest;
 
 class VoidSalesInvoiceRequest extends FormRequest
@@ -11,7 +12,13 @@ class VoidSalesInvoiceRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && $user->can(SystemPermission::SalesInvoicesVoid->value);
+        if ($user === null || ! $user->can(SystemPermission::SalesInvoicesVoid->value)) {
+            return false;
+        }
+
+        $invoice = $this->route('salesInvoice');
+
+        return ! ($invoice instanceof SalesInvoice) || $invoice->isVisibleTo($user);
     }
 
     protected function prepareForValidation(): void

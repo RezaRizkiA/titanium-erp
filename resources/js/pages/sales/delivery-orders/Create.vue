@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { hasFlashError, useIdempotencyKey } from '@/composables/useIdempotencyKey';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { type BreadcrumbItem } from '@/types';
 import { Head, Link, useForm } from '@inertiajs/vue3';
@@ -148,6 +149,8 @@ const selectedItemErrors = computed(() => {
         .map(([, value]) => value as string);
 });
 
+const idempotency = useIdempotencyKey();
+
 const submit = (): void => {
     form.transform((data) => ({
         sales_order_id: data.sales_order_id ? Number(data.sales_order_id) : '',
@@ -163,7 +166,16 @@ const submit = (): void => {
                 quantity: row.quantity === '' ? '' : Number(row.quantity),
                 notes: row.notes,
             })),
-    })).post(route('sales.delivery-orders.store'));
+    })).post(route('sales.delivery-orders.store'), {
+        headers: idempotency.headers(),
+        onSuccess: (page) => {
+            if (hasFlashError(page)) {
+                return;
+            }
+
+            idempotency.rotate();
+        },
+    });
 };
 </script>
 

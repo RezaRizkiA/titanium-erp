@@ -3,6 +3,9 @@
 namespace App\Http\Requests\Procurement;
 
 use App\Enums\SystemPermission;
+use App\Models\GoodsReceipt;
+use App\Models\PurchaseOrder;
+use App\Support\QueryFilter;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -12,7 +15,68 @@ class StoreSupplierInvoiceRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && $user->can(SystemPermission::SupplierInvoicesCreate->value);
+        if ($user === null || ! $user->can(SystemPermission::SupplierInvoicesCreate->value)) {
+            return false;
+        }
+
+        $rawPoId = $this->input('purchase_order_id');
+        $poId = is_int($rawPoId)
+            ? ($rawPoId > 0 ? $rawPoId : null)
+            : (is_string($rawPoId) ? QueryFilter::positiveBigint($rawPoId) : null);
+
+        if ($poId !== null && ! $user->hasAllWarehouseAccess()) {
+            $warehouseId = PurchaseOrder::query()
+                ->whereKey($poId)
+                ->value('warehouse_id');
+
+            if ($warehouseId !== null && ! $user->canAccessWarehouse((int) $warehouseId)) {
+                return false;
+            }
+        }
+
+        if (! $user->hasAllWarehouseAccess()) {
+            $grIds = $this->normalizePositiveIds($this->input('goods_receipt_ids'));
+
+            if ($grIds !== []) {
+                $accessibleIds = $user->accessibleWarehouseIds() ?? [];
+                $hasOutOfScopeGr = GoodsReceipt::query()
+                    ->whereIn('id', $grIds)
+                    ->when(
+                        $accessibleIds !== [],
+                        static fn ($query) => $query->whereNotIn('warehouse_id', $accessibleIds),
+                    )
+                    ->exists();
+
+                if ($hasOutOfScopeGr) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function normalizePositiveIds(mixed $rawIds): array
+    {
+        if (! is_array($rawIds)) {
+            return [];
+        }
+
+        $ids = [];
+        foreach ($rawIds as $rawId) {
+            $id = is_int($rawId)
+                ? ($rawId > 0 ? $rawId : null)
+                : (is_string($rawId) ? QueryFilter::positiveBigint($rawId) : null);
+
+            if ($id !== null) {
+                $ids[] = $id;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 
     protected function prepareForValidation(): void

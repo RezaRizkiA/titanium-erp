@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\SalesInvoiceStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -142,6 +143,40 @@ class SalesInvoice extends Model
     public function voider(): BelongsTo
     {
         return $this->belongsTo(User::class, 'voided_by');
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeVisibleTo(Builder $query, User $user): Builder
+    {
+        $ids = $user->accessibleWarehouseIds();
+
+        if ($ids === null) {
+            return $query;
+        }
+
+        if ($ids === []) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->whereHas('salesOrder', static function (Builder $soQuery) use ($ids): void {
+            $soQuery->whereIn($soQuery->qualifyColumn('warehouse_id'), $ids);
+        });
+    }
+
+    public function isVisibleTo(User $user): bool
+    {
+        if ($user->hasAllWarehouseAccess()) {
+            return true;
+        }
+
+        $warehouseId = $this->relationLoaded('salesOrder')
+            ? $this->salesOrder?->warehouse_id
+            : SalesOrder::query()->whereKey($this->sales_order_id)->value('warehouse_id');
+
+        return $warehouseId !== null && $user->canAccessWarehouse((int) $warehouseId);
     }
 
     protected function balanceDue(): Attribute

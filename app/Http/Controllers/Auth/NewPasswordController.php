@@ -9,6 +9,7 @@ use App\Support\DemoMode;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
@@ -73,6 +74,12 @@ class NewPasswordController extends Controller
                     'must_change_password' => false,
                     'remember_token' => Str::random(60),
                 ])->save();
+
+                if (config('session.driver') === 'database') {
+                    DB::table(config('session.table', 'sessions'))
+                        ->where('user_id', $user->id)
+                        ->delete();
+                }
 
                 AuditLogger::record('Auth', 'password_reset', 'User completed password reset via email', $user, [], $user);
 

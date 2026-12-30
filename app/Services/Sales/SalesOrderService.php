@@ -480,7 +480,17 @@ class SalesOrderService
     public function cancel(User $actor, SalesOrder $so, string $reason): SalesOrder
     {
         return DB::transaction(function () use ($actor, $so, $reason): SalesOrder {
+            // Canonical lock order: customers -> sales_orders -> sales_order_items (id ASC)
+            $customerId = (int) (SalesOrder::query()->whereKey($so->id)->value('customer_id') ?? abort(404));
+            $customer = Customer::query()->whereKey($customerId)->lockForUpdate()->firstOrFail();
             $locked = $this->lockSalesOrder($so);
+
+            if ((int) $locked->customer_id !== (int) $customer->id) {
+                throw ValidationException::withMessages([
+                    'customer_id' => ['The sales order customer was modified concurrently. Please retry cancelling this sales order.'],
+                ]);
+            }
+
             $items = $this->lockItems($locked);
 
             if (! $actor->canAccessWarehouse((int) $locked->warehouse_id)) {
@@ -543,7 +553,17 @@ class SalesOrderService
     public function closeShort(User $actor, SalesOrder $so, string $reason): SalesOrder
     {
         return DB::transaction(function () use ($actor, $so, $reason): SalesOrder {
+            // Canonical lock order: customers -> sales_orders -> sales_order_items (id ASC)
+            $customerId = (int) (SalesOrder::query()->whereKey($so->id)->value('customer_id') ?? abort(404));
+            $customer = Customer::query()->whereKey($customerId)->lockForUpdate()->firstOrFail();
             $locked = $this->lockSalesOrder($so);
+
+            if ((int) $locked->customer_id !== (int) $customer->id) {
+                throw ValidationException::withMessages([
+                    'customer_id' => ['The sales order customer was modified concurrently. Please retry closing this sales order.'],
+                ]);
+            }
+
             $items = $this->lockItems($locked);
 
             if (! $actor->canAccessWarehouse((int) $locked->warehouse_id)) {

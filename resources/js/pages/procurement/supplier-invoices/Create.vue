@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { hasFlashError, useIdempotencyKey } from '@/composables/useIdempotencyKey';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { formatCurrency, formatPaymentTerms } from '@/lib/formatters';
 import { type BreadcrumbItem, type SharedData } from '@/types';
@@ -211,6 +212,8 @@ const grErrorMessages = computed(() => {
         .map(([, value]) => value as string);
 });
 
+const idempotency = useIdempotencyKey();
+
 const submit = (): void => {
     form.transform((data) => ({
         purchase_order_id: data.purchase_order_id ? Number(data.purchase_order_id) : '',
@@ -219,7 +222,16 @@ const submit = (): void => {
         due_date: data.due_date,
         goods_receipt_ids: selectedGrIds.value,
         notes: data.notes,
-    })).post(route('procurement.supplier-invoices.store'));
+    })).post(route('procurement.supplier-invoices.store'), {
+        headers: idempotency.headers(),
+        onSuccess: (page) => {
+            if (hasFlashError(page)) {
+                return;
+            }
+
+            idempotency.rotate();
+        },
+    });
 };
 </script>
 
