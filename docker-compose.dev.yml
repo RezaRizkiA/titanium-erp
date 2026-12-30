@@ -1,0 +1,63 @@
+name: titanium-erp-dev
+
+networks:
+  titanium_erp_dev_net:
+
+volumes:
+  titanium_erp_dev_pgdata:
+
+services:
+  db:
+    container_name: titanium_erp_dev_db
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-titanium_erp}
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+    ports:
+      - "127.0.0.1:${DEV_DB_PORT:-5433}:5432"
+    volumes:
+      - titanium_erp_dev_pgdata:/var/lib/postgresql
+      - ./docker/postgres/init-testing-db.sql:/docker-entrypoint-initdb.d/01-init-testing-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - titanium_erp_dev_net
+
+  app:
+    container_name: titanium_erp_dev_app
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    ports:
+      - "127.0.0.1:${DEV_APP_PORT:-8000}:8080"
+    volumes:
+      - .:/app
+    environment:
+      PORT: "8080"
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_PASSWORD: ${DB_PASSWORD:-secret}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - titanium_erp_dev_net
+
+  vite:
+    container_name: titanium_erp_dev_vite
+    image: node:26-slim
+    working_dir: /app
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
+    ports:
+      - "127.0.0.1:${DEV_VITE_PORT:-5173}:5173"
+    volumes:
+      - .:/app
+    environment:
+      VITE_HMR_HOST: localhost
+    networks:
+      - titanium_erp_dev_net
