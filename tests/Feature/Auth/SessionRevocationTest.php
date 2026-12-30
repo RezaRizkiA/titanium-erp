@@ -65,6 +65,7 @@ class SessionRevocationTest extends TestCase
 
     public function test_self_password_change_evicts_other_sessions_rotates_remember_token_and_keeps_current_session_authenticated(): void
     {
+        $sessionCookieName = (string) config('session.cookie');
         $oldToken = Str::random(60);
         $user = User::factory()->create([
             'password' => Hash::make('OldPass123!'),
@@ -73,25 +74,35 @@ class SessionRevocationTest extends TestCase
         ]);
         $otherUser = User::factory()->create(['is_active' => true]);
 
-        $this->post('/login', [
+        $loginResponse = $this->post('/login', [
             'email' => $user->email,
             'password' => 'OldPass123!',
-        ])->assertRedirect('/dashboard');
+        ]);
+        $loginResponse->assertRedirect('/dashboard');
 
-        $currentSessionId = session()->getId();
+        $loginCookie = $loginResponse->getCookie($sessionCookieName, decrypt: false);
+        $currentSessionId = $loginResponse->getCookie($sessionCookieName)?->getValue();
+        $this->assertNotNull($loginCookie);
         $this->assertNotEmpty($currentSessionId);
+        $this->assertDatabaseHas('sessions', ['id' => $currentSessionId, 'user_id' => $user->id]);
 
         $this->insertSessionRow('other-device-session', $user->id);
         $this->insertSessionRow('other-user-session', $otherUser->id);
 
-        $response = $this->from('/settings/password')->put('/settings/password', [
-            'current_password' => 'OldPass123!',
-            'password' => 'NewSecurePass123!',
-            'password_confirmation' => 'NewSecurePass123!',
-        ]);
+        Auth::forgetGuards();
+        app('session')->forgetDrivers();
 
-        $response->assertRedirect('/settings/password');
-        $response->assertSessionHasNoErrors();
+        $updateResponse = $this
+            ->withUnencryptedCookie($loginCookie->getName(), $loginCookie->getValue())
+            ->withHeader('Referer', url('/settings/password'))
+            ->put('/settings/password', [
+                'current_password' => 'OldPass123!',
+                'password' => 'NewSecurePass123!',
+                'password_confirmation' => 'NewSecurePass123!',
+            ]);
+
+        $updateResponse->assertRedirect('/settings/password');
+        $updateResponse->assertSessionHasNoErrors();
 
         $user->refresh();
         $this->assertTrue(Hash::check('NewSecurePass123!', $user->password));
@@ -103,12 +114,19 @@ class SessionRevocationTest extends TestCase
         $this->assertDatabaseHas('sessions', ['id' => 'other-user-session', 'user_id' => $otherUser->id]);
         $this->assertDatabaseMissing('sessions', ['id' => $currentSessionId]);
 
-        $newSessionId = session()->getId();
+        $updatedCookie = $updateResponse->getCookie($sessionCookieName, decrypt: false);
+        $newSessionId = $updateResponse->getCookie($sessionCookieName)?->getValue();
+        $this->assertNotNull($updatedCookie);
+        $this->assertNotEmpty($newSessionId);
         $this->assertNotSame($currentSessionId, $newSessionId);
         $this->assertDatabaseHas('sessions', ['id' => $newSessionId, 'user_id' => $user->id]);
 
         Auth::forgetGuards();
-        $this->get('/dashboard')->assertOk();
+        app('session')->forgetDrivers();
+
+        $this->withUnencryptedCookie($updatedCookie->getName(), $updatedCookie->getValue())
+            ->get('/dashboard')
+            ->assertOk();
         $this->assertAuthenticatedAs($user);
     }
 

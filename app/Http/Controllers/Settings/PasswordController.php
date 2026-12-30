@@ -66,7 +66,7 @@ class PasswordController extends Controller
             Auth::guard('web')->logoutOtherDevices($validated['password']);
         }
 
-        $request->session()->regenerate();
+        $request->session()->regenerate(true);
 
         AuditLogger::record('Auth', 'password_changed', 'User updated their password', $user, [], $user);
 
