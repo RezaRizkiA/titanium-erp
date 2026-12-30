@@ -15,7 +15,7 @@ services:
       POSTGRES_USER: ${DB_USERNAME:-postgres}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
     ports:
-      - "127.0.0.1:${DEV_DB_PORT:-5433}:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - titanium_erp_dev_pgdata:/var/lib/postgresql
       - ./docker/postgres/init-testing-db.sql:/docker-entrypoint-initdb.d/01-init-testing-db.sql:ro
@@ -34,7 +34,7 @@ services:
       context: .
       dockerfile: Dockerfile.dev
     ports:
-      - "127.0.0.1:${DEV_APP_PORT:-8000}:8080"
+      - "127.0.0.1:8000:8080"
     volumes:
       - .:/app
     environment:
@@ -54,7 +54,7 @@ services:
     working_dir: /app
     command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
     ports:
-      - "127.0.0.1:${DEV_VITE_PORT:-5173}:5173"
+      - "127.0.0.1:5173:5173"
     volumes:
       - .:/app
     environment:
