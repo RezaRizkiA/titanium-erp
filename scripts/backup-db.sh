@@ -104,6 +104,7 @@ CHECKSUM_FILE="${DUMP_FILE}.sha256"
 
 TMP_DUMP="$(mktemp "${BACKUP_DIR}/.${DB_DATABASE}_${TIMESTAMP}.dump.tmp.XXXXXX")"
 TMP_CHECKSUM=""
+DUMP_MOVED=0
 DUMP_COMMITTED=0
 
 cleanup() {
@@ -114,7 +115,7 @@ cleanup() {
     if [[ -n "$TMP_CHECKSUM" && -e "$TMP_CHECKSUM" ]]; then
         rm -f -- "$TMP_CHECKSUM"
     fi
-    if [[ $exit_code -ne 0 && $DUMP_COMMITTED -eq 0 && -e "$DUMP_FILE" ]]; then
+    if [[ $exit_code -ne 0 && $DUMP_MOVED -eq 1 && $DUMP_COMMITTED -eq 0 && -e "$DUMP_FILE" ]]; then
         rm -f -- "$DUMP_FILE"
     fi
     exit "$exit_code"
@@ -134,6 +135,7 @@ fi
 
 mv -f -- "$TMP_DUMP" "$DUMP_FILE"
 TMP_DUMP=""
+DUMP_MOVED=1
 
 TMP_CHECKSUM="$(mktemp "${BACKUP_DIR}/.${DUMP_BASENAME}.sha256.tmp.XXXXXX")"
 if command -v sha256sum >/dev/null 2>&1; then

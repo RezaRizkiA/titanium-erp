@@ -7,15 +7,18 @@ ENV_FILE="${ENV_FILE:-${PROJECT_ROOT}/.env}"
 
 usage() {
     cat <<'EOF'
-Usage: restore-db.sh <dump-file> (--verify-only | --confirm)
+Usage: restore-db.sh <dump-file> (--verify-only | --confirm) [--skip-checksum]
 
 Options:
-  --verify-only  Restore into a temporary database, verify core tables
-                 (users, company_profiles), and drop the temporary database.
-                 Does not modify the live database.
-  --confirm      Restore into the live database specified by DB_DATABASE
-                 using pg_restore --clean --if-exists.
-  -h, --help     Show this help message.
+  --verify-only    Restore into a temporary database, verify core tables
+                   (users, company_profiles), and drop the temporary database.
+                   Does not modify the live database.
+  --confirm        Restore into the live database specified by DB_DATABASE
+                   using pg_restore --clean --if-exists. Requires a matching
+                   <dump-file>.sha256 unless --skip-checksum is passed.
+  --skip-checksum  Skip SHA-256 checksum verification (use only when the
+                   .sha256 sidecar file is intentionally unavailable).
+  -h, --help       Show this help message.
 EOF
 }
 
@@ -80,6 +83,7 @@ load_default() {
 
 MODE=""
 DUMP_FILE=""
+SKIP_CHECKSUM=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -99,6 +103,10 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             MODE="verify"
+            shift
+            ;;
+        --skip-checksum)
+            SKIP_CHECKSUM=1
             shift
             ;;
         -h|--help)
@@ -182,7 +190,9 @@ fi
 DUMP_DIR="$(cd -- "$(dirname -- "$DUMP_FILE")" && pwd)"
 CHECKSUM_FILE="${DUMP_FILE}.sha256"
 
-if [[ -f "$CHECKSUM_FILE" ]]; then
+if [[ $SKIP_CHECKSUM -eq 1 ]]; then
+    echo "Warning: skipping SHA-256 checksum verification due to --skip-checksum." >&2
+elif [[ -f "$CHECKSUM_FILE" ]]; then
     CHECKSUM_BASENAME="$(basename -- "$CHECKSUM_FILE")"
     echo "Verifying SHA-256 checksum from '${CHECKSUM_FILE}'..."
     if command -v sha256sum >/dev/null 2>&1; then
@@ -193,6 +203,9 @@ if [[ -f "$CHECKSUM_FILE" ]]; then
         echo "Error: checksum file found, but neither sha256sum nor shasum is available." >&2
         exit 1
     fi
+elif [[ "$MODE" == "confirm" ]]; then
+    echo "Error: checksum file '${CHECKSUM_FILE}' not found. Refusing live restore without checksum verification (pass --skip-checksum to override)." >&2
+    exit 1
 else
     echo "Warning: checksum file '${CHECKSUM_FILE}' not found; skipping checksum verification." >&2
 fi

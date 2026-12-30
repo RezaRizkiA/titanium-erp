@@ -122,7 +122,7 @@ cd /home/al/app_laravel/titanium-erp
 Yang dilakukan script pada mode `--verify-only`:
 
 1. Memvalidasi file dump ada dan tidak kosong.
-2. Memverifikasi checksum dari `<NAMA_FILE>.dump.sha256` (jika file `.sha256` tersedia).
+2. Memverifikasi checksum dari `<NAMA_FILE>.dump.sha256` jika tersedia (pada mode `--verify-only`, file `.sha256` yang hilang hanya memunculkan peringatan; gunakan `--skip-checksum` untuk melewati verifikasi secara eksplisit).
 3. Membuat database sementara `<DB_DATABASE>_verify_<UTC_TIMESTAMP>_<PID>`.
 4. Menjalankan `pg_restore --no-owner --no-privileges` ke database sementara.
 5. Memastikan tabel inti (`public.users` dan `public.company_profiles`) tersedia.
@@ -132,7 +132,7 @@ Yang dilakukan script pada mode `--verify-only`:
 
 ## 5. Disaster Recovery / Restore Live (`--confirm`)
 
-> **Peringatan:** Mode `--confirm` menjalankan `pg_restore --clean --if-exists --no-owner --no-privileges` langsung ke database produksi (`DB_DATABASE`). Script menolak restore live jika flag `--confirm` tidak diberikan.
+> **Peringatan:** Mode `--confirm` menjalankan `pg_restore --clean --if-exists --no-owner --no-privileges` langsung ke database produksi (`DB_DATABASE`). Script menolak restore live jika flag `--confirm` tidak diberikan atau jika file `<NAMA_FILE>.dump.sha256` tidak ditemukan (kecuali flag eksplisit `--skip-checksum` diberikan).
 
 Langkah pemulihan:
 
@@ -145,9 +145,13 @@ Langkah pemulihan:
    ```bash
    docker compose -f docker-compose.prod.yml stop app scheduler
    ```
-3. **Jalankan restore live dengan `--confirm`:**
+3. **Jalankan restore live dengan `--confirm` (pastikan file `<NAMA_FILE>.dump.sha256` berada di direktori yang sama):**
    ```bash
    ./scripts/restore-db.sh ./backups/postgres/<NAMA_FILE>.dump --confirm
+   ```
+   Jika file `.sha256` benar-benar hilang atau sengaja tidak tersedia setelah integritas dump dipastikan manual, tambahkan `--skip-checksum`:
+   ```bash
+   ./scripts/restore-db.sh ./backups/postgres/<NAMA_FILE>.dump --confirm --skip-checksum
    ```
 4. **Jalankan kembali `app` dan `scheduler`:**
    ```bash
