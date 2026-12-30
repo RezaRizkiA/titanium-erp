@@ -9,6 +9,7 @@ use App\Models\User;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Session\TokenMismatchException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -200,12 +201,38 @@ class RuntimeAndErrorHandlingTest extends TestCase
 
     public function test_419_redirects_back_with_expired_page_flash_error(): void
     {
-        Route::middleware('web')->post('/_test/token-mismatch', static function (): never {
-            throw new TokenMismatchException('CSRF token mismatch.');
-        });
+        // Use StartSession without HandleInertiaRequests to mirror VerifyCsrfToken
+        // throwing before HandleInertiaRequests runs its 302 -> 303 conversion.
+        Route::middleware([StartSession::class])
+            ->match(['POST', 'PUT', 'PATCH', 'DELETE'], '/_test/token-mismatch', static function (): never {
+                throw new TokenMismatchException('CSRF token mismatch.');
+            });
 
         $this->from('/login')
             ->post('/_test/token-mismatch')
+            ->assertStatus(302)
+            ->assertRedirect('/login')
+            ->assertSessionHas('error', 'The page expired, please try again.');
+
+        $this->from('/login')
+            ->put('/_test/token-mismatch')
+            ->assertStatus(302)
+            ->assertRedirect('/login')
+            ->assertSessionHas('error', 'The page expired, please try again.');
+
+        foreach (['put', 'patch', 'delete'] as $method) {
+            $this->from('/login')
+                ->withHeaders(['X-Inertia' => 'true'])
+                ->{$method}('/_test/token-mismatch')
+                ->assertStatus(303)
+                ->assertRedirect('/login')
+                ->assertSessionHas('error', 'The page expired, please try again.');
+        }
+
+        $this->from('/login')
+            ->withHeaders(['X-Inertia' => 'true'])
+            ->post('/_test/token-mismatch')
+            ->assertStatus(302)
             ->assertRedirect('/login')
             ->assertSessionHas('error', 'The page expired, please try again.');
     }

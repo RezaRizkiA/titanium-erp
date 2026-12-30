@@ -75,7 +75,11 @@ return Application::configure(basePath: dirname(__DIR__))
             $status = $response->getStatusCode();
 
             if ($status === 419) {
-                return redirect()->back()->with('error', 'The page expired, please try again.');
+                $redirectStatus = $request->header('X-Inertia') && in_array($request->method(), ['PUT', 'PATCH', 'DELETE'], true)
+                    ? 303
+                    : 302;
+
+                return redirect()->back($redirectStatus)->with('error', 'The page expired, please try again.');
             }
 
             $shouldRenderErrorPage = in_array($status, [403, 404, 429, 503], true)
