@@ -28,6 +28,8 @@ class SupplierPaymentController extends Controller
 
     public function index(Request $request): Response
     {
+        /** @var User $user */
+        $user = $request->user();
         $search = QueryFilter::string($request, 'search');
         $rawMethod = QueryFilter::string($request, 'payment_method');
         $rawStatus = QueryFilter::string($request, 'status');
@@ -41,8 +43,8 @@ class SupplierPaymentController extends Controller
 
         [$dateFrom, $dateTo] = $this->validateDateRange($request);
 
-        // Company-wide AP Register: NEVER filter by accessibleWarehouseIds().
         $query = SupplierInvoicePayment::query()
+            ->visibleTo($user)
             ->with([
                 'supplierInvoice:id,invoice_number,supplier_invoice_number,supplier_id,purchase_order_id',
                 'supplierInvoice.supplier:id,code,name,is_active',

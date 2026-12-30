@@ -37,6 +37,7 @@ class SupplierInvoiceService
         try {
             return DB::transaction(function () use ($actor, $data): SupplierInvoice {
                 $po = $this->lockPurchaseOrderById((int) $data['purchase_order_id']);
+                abort_unless($actor->canAccessWarehouse((int) $po->warehouse_id), 403, 'You do not have access to this warehouse.');
                 $poItems = $this->lockPurchaseOrderItems($po);
 
                 $grIds = $this->normalizeGoodsReceiptIds($data['goods_receipt_ids'] ?? []);
@@ -119,6 +120,7 @@ class SupplierInvoiceService
         try {
             return DB::transaction(function () use ($actor, $invoice, $data): SupplierInvoice {
                 $po = $this->lockPurchaseOrderById((int) $invoice->purchase_order_id);
+                abort_unless($actor->canAccessWarehouse((int) $po->warehouse_id), 403, 'You do not have access to this warehouse.');
                 $poItems = $this->lockPurchaseOrderItems($po);
 
                 $existingGrIds = $this->fetchAttachedGoodsReceiptIds((int) $invoice->id);
@@ -226,6 +228,7 @@ class SupplierInvoiceService
     {
         return DB::transaction(function () use ($actor, $invoice, $reason): SupplierInvoice {
             $po = $this->lockPurchaseOrderById((int) $invoice->purchase_order_id);
+            abort_unless($actor->canAccessWarehouse((int) $po->warehouse_id), 403, 'You do not have access to this warehouse.');
             $this->lockPurchaseOrderItems($po);
 
             $attachedGrIds = $this->fetchAttachedGoodsReceiptIds((int) $invoice->id);
@@ -281,6 +284,7 @@ class SupplierInvoiceService
         try {
             return DB::transaction(function () use ($actor, $invoice): SupplierInvoice {
                 $po = $this->lockPurchaseOrderById((int) $invoice->purchase_order_id);
+                abort_unless($actor->canAccessWarehouse((int) $po->warehouse_id), 403, 'You do not have access to this warehouse.');
                 $this->lockPurchaseOrderItems($po);
 
                 $attachedGrIds = $this->fetchAttachedGoodsReceiptIds((int) $invoice->id);
@@ -363,6 +367,7 @@ class SupplierInvoiceService
     {
         return DB::transaction(function () use ($actor, $invoice, $reason): SupplierInvoice {
             $po = $this->lockPurchaseOrderById((int) $invoice->purchase_order_id);
+            abort_unless($actor->canAccessWarehouse((int) $po->warehouse_id), 403, 'You do not have access to this warehouse.');
             $this->lockPurchaseOrderItems($po);
 
             $attachedGrIds = $this->fetchAttachedGoodsReceiptIds((int) $invoice->id);
@@ -425,6 +430,9 @@ class SupplierInvoiceService
     public function recordPayment(User $actor, SupplierInvoice $invoice, array $data): SupplierInvoicePayment
     {
         return DB::transaction(function () use ($actor, $invoice, $data): SupplierInvoicePayment {
+            $po = $this->lockPurchaseOrderById((int) $invoice->purchase_order_id);
+            abort_unless($actor->canAccessWarehouse((int) $po->warehouse_id), 403, 'You do not have access to this warehouse.');
+
             $lockedInvoice = $this->lockSupplierInvoice((int) $invoice->id);
 
             if (! in_array($lockedInvoice->status, [SupplierInvoiceStatus::Unpaid, SupplierInvoiceStatus::PartiallyPaid], true)) {
@@ -516,7 +524,13 @@ class SupplierInvoiceService
     public function voidPayment(User $actor, SupplierInvoicePayment $payment, string $reason): SupplierInvoicePayment
     {
         return DB::transaction(function () use ($actor, $payment, $reason): SupplierInvoicePayment {
-            // Canonical lock order: lock supplier_invoices FIRST, then supplier_invoice_payments.
+            $purchaseOrderId = SupplierInvoice::query()
+                ->whereKey($payment->supplier_invoice_id)
+                ->value('purchase_order_id');
+            $po = $this->lockPurchaseOrderById((int) $purchaseOrderId);
+            abort_unless($actor->canAccessWarehouse((int) $po->warehouse_id), 403, 'You do not have access to this warehouse.');
+
+            // Canonical lock order: lock purchase_orders -> supplier_invoices -> supplier_invoice_payments.
             $lockedInvoice = $this->lockSupplierInvoice((int) $payment->supplier_invoice_id);
 
             $lockedPayment = SupplierInvoicePayment::query()
@@ -815,7 +829,7 @@ class SupplierInvoiceService
 
         if ($query->exists()) {
             throw ValidationException::withMessages([
-                'supplier_invoice_number' => ["Supplier invoice number '{$supplierInvoiceNumber}' is already used by an active invoice for this supplier."],
+                'supplier_invoice_number' => ['This supplier invoice number is already recorded for the selected supplier.'],
             ]);
         }
     }
@@ -1015,7 +1029,7 @@ class SupplierInvoiceService
 
         if (str_contains($message, 'supplier_invoices_active_supplier_number_unique')) {
             throw ValidationException::withMessages([
-                'supplier_invoice_number' => ['This supplier invoice number is already used by an active invoice for this supplier.'],
+                'supplier_invoice_number' => ['This supplier invoice number is already recorded for the selected supplier.'],
             ]);
         }
 

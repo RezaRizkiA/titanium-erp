@@ -3,6 +3,8 @@
 namespace App\Http\Requests\Procurement;
 
 use App\Enums\SystemPermission;
+use App\Models\PurchaseOrder;
+use App\Support\QueryFilter;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -12,7 +14,26 @@ class StoreSupplierInvoiceRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && $user->can(SystemPermission::SupplierInvoicesCreate->value);
+        if ($user === null || ! $user->can(SystemPermission::SupplierInvoicesCreate->value)) {
+            return false;
+        }
+
+        $rawPoId = $this->input('purchase_order_id');
+        $poId = is_int($rawPoId)
+            ? ($rawPoId > 0 ? $rawPoId : null)
+            : (is_string($rawPoId) ? QueryFilter::positiveBigint($rawPoId) : null);
+
+        if ($poId !== null && ! $user->hasAllWarehouseAccess()) {
+            $warehouseId = PurchaseOrder::query()
+                ->whereKey($poId)
+                ->value('warehouse_id');
+
+            if ($warehouseId !== null && ! $user->canAccessWarehouse((int) $warehouseId)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     protected function prepareForValidation(): void

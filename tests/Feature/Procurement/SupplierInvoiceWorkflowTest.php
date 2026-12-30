@@ -586,8 +586,8 @@ class SupplierInvoiceWorkflowTest extends TestCase
         $this->assertSame($today, $inv2->due_date->toDateString());
         $this->assertFalse($inv2->fresh()->is_overdue);
 
-        // Warehouse-scoped user WITH supplier-invoices.view sees ALL warehouses/suppliers invoices & KPIs (company-wide AP).
-        $this->actingAs($ctx['scopedApViewer'])
+        // All-warehouse Finance retains company-wide AP KPIs & invoices across warehouses.
+        $this->actingAs($ctx['finance'])
             ->get(route('procurement.supplier-invoices.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
@@ -598,8 +598,21 @@ class SupplierInvoiceWorkflowTest extends TestCase
                 ->has('invoices.data', 2)
             );
 
-        // status=overdue filter returns only inv1 (excludes 0-day COD inv2 due today).
+        // Warehouse-scoped user WITH supplier-invoices.view sees only WH-JKT-01 invoices & KPIs.
         $this->actingAs($ctx['scopedApViewer'])
+            ->get(route('procurement.supplier-invoices.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('procurement/supplier-invoices/Index')
+                ->where('kpis.outstanding_ap', '500000.00')
+                ->where('kpis.overdue_ap', '500000.00')
+                ->where('kpis.overdue_count', 1)
+                ->has('invoices.data', 1)
+                ->where('invoices.data.0.id', $inv1->id)
+            );
+
+        // status=overdue filter returns only inv1 (excludes 0-day COD inv2 due today).
+        $this->actingAs($ctx['finance'])
             ->get(route('procurement.supplier-invoices.index', ['status' => 'overdue']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
@@ -608,8 +621,8 @@ class SupplierInvoiceWorkflowTest extends TestCase
                 ->where('invoices.data.0.is_overdue', true)
             );
 
-        // KPIs follow supplier_id filter.
-        $this->actingAs($ctx['scopedApViewer'])
+        // KPIs follow supplier_id filter for all-warehouse Finance; scoped user cannot see WH-SBY supplier2 invoice.
+        $this->actingAs($ctx['finance'])
             ->get(route('procurement.supplier-invoices.index', ['supplier_id' => $ctx['supplier2']->id]))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
@@ -617,6 +630,16 @@ class SupplierInvoiceWorkflowTest extends TestCase
                 ->where('kpis.overdue_ap', '0.00')
                 ->where('kpis.overdue_count', 0)
                 ->has('invoices.data', 1)
+            );
+
+        $this->actingAs($ctx['scopedApViewer'])
+            ->get(route('procurement.supplier-invoices.index', ['supplier_id' => $ctx['supplier2']->id]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('kpis.outstanding_ap', '0.00')
+                ->where('kpis.overdue_ap', '0.00')
+                ->where('kpis.overdue_count', 0)
+                ->has('invoices.data', 0)
             );
 
         // Malformed supplier_id does not 500.

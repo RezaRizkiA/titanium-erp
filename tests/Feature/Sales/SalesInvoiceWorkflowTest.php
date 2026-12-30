@@ -811,7 +811,15 @@ class SalesInvoiceWorkflowTest extends TestCase
                 ->where('invoice.gross_margin_percent', '-20.00')
                 ->where('invoice.items.0.cogs_total', '240000.00'));
 
-        // Company-wide AR KPIs visible regardless of warehouse scope (limit user to WH-JKT-01 only)
+        // All-warehouse Finance retains company-wide AR KPIs: sbyInv (333000.00) + secondInvoice (222000.00) = 555000.00
+        $this->actingAs($ctx['finance'])
+            ->get('/sales/sales-invoices')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('kpis.outstanding_ar', '555000.00')
+                ->where('invoices.total', 3));
+
+        // Warehouse-scoped Finance (WH-JKT-01 only) sees only WH-JKT-01 AR KPIs & invoices (firstDraft + secondInvoice).
         $scopedFinance = User::factory()->create([
             'is_active' => true,
             'has_all_warehouse_access' => false,
@@ -819,13 +827,12 @@ class SalesInvoiceWorkflowTest extends TestCase
         $scopedFinance->assignRole(SystemRole::Finance->value);
         $scopedFinance->warehouses()->sync([$ctx['whJkt']->id]);
 
-        // Both sbyInv (333000.00) + secondInvoice (222000.00) = 555000.00
         $this->actingAs($scopedFinance)
             ->get('/sales/sales-invoices')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('kpis.outstanding_ar', '555000.00')
-                ->where('invoices.total', 3));
+                ->where('kpis.outstanding_ar', '222000.00')
+                ->where('invoices.total', 2));
 
         // Void without void_reason fails 422
         $this->actingAs($ctx['finance'])

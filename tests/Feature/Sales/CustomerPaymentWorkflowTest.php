@@ -575,13 +575,23 @@ class CustomerPaymentWorkflowTest extends TestCase
         ]);
         $invoiceService->voidPayment($ctx['manager'], $paySby, 'Giro cancelled by issuer');
 
-        // Warehouse-scoped user WITH customer-payments.view sees ALL payments across warehouses (company-wide AR)
-        $this->actingAs($ctx['scopedPaymentViewer'])
+        // All-warehouse Finance sees ALL payments across warehouses.
+        $this->actingAs($ctx['finance'])
             ->get(route('sales.customer-payments.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('sales/customer-payments/Index')
                 ->has('payments.data', 2)
+            );
+
+        // Warehouse-scoped user WITH customer-payments.view sees only WH-JKT-01 payments.
+        $this->actingAs($ctx['scopedPaymentViewer'])
+            ->get(route('sales.customer-payments.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('sales/customer-payments/Index')
+                ->has('payments.data', 1)
+                ->where('payments.data.0.id', $payJkt->id)
             );
 
         // Warehouse & Purchasing -> 403 on index, store, void

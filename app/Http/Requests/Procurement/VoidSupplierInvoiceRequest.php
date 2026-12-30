@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Procurement;
 
 use App\Enums\SystemPermission;
+use App\Models\SupplierInvoice;
 use Illuminate\Foundation\Http\FormRequest;
 
 class VoidSupplierInvoiceRequest extends FormRequest
@@ -11,7 +12,13 @@ class VoidSupplierInvoiceRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && $user->can(SystemPermission::SupplierInvoicesVoid->value);
+        if ($user === null || ! $user->can(SystemPermission::SupplierInvoicesVoid->value)) {
+            return false;
+        }
+
+        $invoice = $this->route('supplierInvoice');
+
+        return ! ($invoice instanceof SupplierInvoice) || $invoice->isVisibleTo($user);
     }
 
     protected function prepareForValidation(): void

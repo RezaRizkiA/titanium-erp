@@ -39,6 +39,7 @@ class SalesInvoiceService
             return DB::transaction(function () use ($actor, $data): SalesInvoice {
                 // Canonical lock order: sales_orders -> sales_order_items (id ASC) -> delivery_orders (id ASC)
                 $so = $this->lockSalesOrderById((int) $data['sales_order_id']);
+                abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
                 $soItems = $this->lockSalesOrderItems($so);
 
                 $this->assertSalesOrderInvoicable($so);
@@ -124,6 +125,7 @@ class SalesInvoiceService
             return DB::transaction(function () use ($actor, $invoice, $data): SalesInvoice {
                 // Canonical lock order: sales_orders -> sales_order_items (id ASC) -> union(old, new) delivery_orders (id ASC) -> sales_invoices
                 $so = $this->lockSalesOrderById((int) $invoice->sales_order_id);
+                abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
                 $soItems = $this->lockSalesOrderItems($so);
 
                 $existingDoIds = $this->fetchAttachedDeliveryOrderIds((int) $invoice->id);
@@ -231,6 +233,7 @@ class SalesInvoiceService
         return DB::transaction(function () use ($actor, $invoice, $reason): SalesInvoice {
             // Canonical lock order: sales_orders -> delivery_orders (id ASC) -> sales_invoices
             $so = $this->lockSalesOrderById((int) $invoice->sales_order_id);
+            abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
             $attachedDoIds = $this->fetchAttachedDeliveryOrderIds((int) $invoice->id);
             $lockedDos = $this->lockDeliveryOrdersByIds((int) $so->id, $attachedDoIds);
             $lockedInvoice = $this->lockSalesInvoice((int) $invoice->id);
@@ -284,6 +287,7 @@ class SalesInvoiceService
             return DB::transaction(function () use ($actor, $invoice): SalesInvoice {
                 // Canonical lock order: sales_orders -> delivery_orders (id ASC) -> sales_invoices
                 $so = $this->lockSalesOrderById((int) $invoice->sales_order_id);
+                abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
                 $attachedDoIds = $this->fetchAttachedDeliveryOrderIds((int) $invoice->id);
                 $lockedDos = $this->lockDeliveryOrdersByIds((int) $so->id, $attachedDoIds);
                 $lockedInvoice = $this->lockSalesInvoice((int) $invoice->id);
@@ -358,6 +362,7 @@ class SalesInvoiceService
         return DB::transaction(function () use ($actor, $invoice, $reason): SalesInvoice {
             // Canonical lock order: sales_orders -> delivery_orders (id ASC) -> sales_invoices
             $so = $this->lockSalesOrderById((int) $invoice->sales_order_id);
+            abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
             $attachedDoIds = $this->fetchAttachedDeliveryOrderIds((int) $invoice->id);
             $lockedDos = $this->lockDeliveryOrdersByIds((int) $so->id, $attachedDoIds);
             $lockedInvoice = $this->lockSalesInvoice((int) $invoice->id);
@@ -417,6 +422,10 @@ class SalesInvoiceService
     public function recordPayment(User $actor, SalesInvoice $invoice, array $data): CustomerPayment
     {
         return DB::transaction(function () use ($actor, $invoice, $data): CustomerPayment {
+            // Canonical lock order: sales_orders -> sales_invoices
+            $so = $this->lockSalesOrderById((int) $invoice->sales_order_id);
+            abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
+
             $lockedInvoice = $this->lockSalesInvoice((int) $invoice->id);
 
             if (! in_array($lockedInvoice->status, [SalesInvoiceStatus::Unpaid, SalesInvoiceStatus::PartiallyPaid], true)) {
@@ -509,7 +518,13 @@ class SalesInvoiceService
     public function voidPayment(User $actor, CustomerPayment $payment, string $reason): CustomerPayment
     {
         return DB::transaction(function () use ($actor, $payment, $reason): CustomerPayment {
-            // Canonical lock order: lock sales_invoices FIRST, then customer_payments.
+            $salesOrderId = SalesInvoice::query()
+                ->whereKey($payment->sales_invoice_id)
+                ->value('sales_order_id');
+            $so = $this->lockSalesOrderById((int) $salesOrderId);
+            abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
+
+            // Canonical lock order: sales_orders -> sales_invoices -> customer_payments.
             $lockedInvoice = $this->lockSalesInvoice((int) $payment->sales_invoice_id);
 
             $lockedPayment = CustomerPayment::query()

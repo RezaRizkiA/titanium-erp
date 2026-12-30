@@ -3,6 +3,8 @@
 namespace App\Http\Requests\Sales;
 
 use App\Enums\SystemPermission;
+use App\Models\SalesOrder;
+use App\Support\QueryFilter;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -12,7 +14,26 @@ class StoreSalesInvoiceRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && $user->can(SystemPermission::SalesInvoicesCreate->value);
+        if ($user === null || ! $user->can(SystemPermission::SalesInvoicesCreate->value)) {
+            return false;
+        }
+
+        $rawSoId = $this->input('sales_order_id');
+        $soId = is_int($rawSoId)
+            ? ($rawSoId > 0 ? $rawSoId : null)
+            : (is_string($rawSoId) ? QueryFilter::positiveBigint($rawSoId) : null);
+
+        if ($soId !== null && ! $user->hasAllWarehouseAccess()) {
+            $warehouseId = SalesOrder::query()
+                ->whereKey($soId)
+                ->value('warehouse_id');
+
+            if ($warehouseId !== null && ! $user->canAccessWarehouse((int) $warehouseId)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     protected function prepareForValidation(): void
