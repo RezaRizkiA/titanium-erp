@@ -1,6 +1,6 @@
 # Playbook Deployment VPS Bersama — Titanium ERP
 
-Panduan operasional untuk menayangkan **Titanium ERP** di `https://erp.rezarizkiakbar.my.id` menggunakan stack Docker Compose terisolasi di VPS bersama (`/home/al/app_laravel/titanium-erp`) dengan prinsip **zero blast radius** terhadap aplikasi saudara yang berjalan di host yang sama.
+Panduan operasional untuk menayangkan **Titanium ERP** di `https://erp.rezarizkiakbar.my.id` menggunakan stack Docker Compose terisolasi di VPS bersama (`/home/al/docker/titanium-erp`) dengan prinsip **zero blast radius** terhadap aplikasi saudara yang berjalan di host yang sama.
 
 ---
 
@@ -23,7 +23,7 @@ Panduan operasional untuk menayangkan **Titanium ERP** di `https://erp.rezarizki
 
 Karena VPS digunakan bersama aplikasi produksi milik saudara pada user SSH yang sama (`al`), **seluruh aturan ini wajib dipatuhi tanpa pengecualian**:
 
-1. **Akses Repositori:** Clone menggunakan akun GitLab saudara (role **`Reporter`**) ke direktori `/home/al/app_laravel/titanium-erp`. Jangan menyalin SSH key pribadi ke VPS.
+1. **Akses Repositori:** Clone menggunakan akun GitLab saudara (role **`Reporter`**) ke direktori `/home/al/docker/titanium-erp`. Jangan menyalin SSH key pribadi ke VPS.
 2. **Dilarang Menyentuh Konfigurasi Global / Host:**
    - **Jangan** mengubah `~/.ssh` atau `git config --global`.
    - **Jangan** menambah atau mengedit `crontab` host VPS (penjadwalan demo berjalan di container `titanium_erp_scheduler`).
@@ -41,10 +41,10 @@ Karena VPS digunakan bersama aplikasi produksi milik saudara pada user SSH yang 
 ### 3.1 Clone Repositori
 
 ```bash
-mkdir -p /home/al/app_laravel
-cd /home/al/app_laravel
+mkdir -p /home/al/docker
+cd /home/al/docker
 git clone <URL_REPO_GITLAB_REPORTER> titanium-erp
-cd /home/al/app_laravel/titanium-erp
+cd /home/al/docker/titanium-erp
 ```
 
 ### 3.2 Buat dan Amankan File `.env`
@@ -121,7 +121,7 @@ dig +short erp.rezarizkiakbar.my.id
 Salin template vhost dari repositori ke `/etc/nginx/sites-available/erp.rezarizkiakbar.my.id` (tanpa suffix `.conf`), lalu buat symlink ke `/etc/nginx/sites-enabled/`:
 
 ```bash
-sudo cp /home/al/app_laravel/titanium-erp/docs/deployment/nginx-erp.rezarizkiakbar.my.id.conf \
+sudo cp /home/al/docker/titanium-erp/docs/deployment/nginx-erp.rezarizkiakbar.my.id.conf \
     /etc/nginx/sites-available/erp.rezarizkiakbar.my.id
 sudo ln -s /etc/nginx/sites-available/erp.rezarizkiakbar.my.id \
     /etc/nginx/sites-enabled/erp.rezarizkiakbar.my.id
@@ -160,7 +160,7 @@ Lakukan pengecekan singkat di browser:
 Tidak perlu mengubah Nginx atau Certbot lagi:
 
 ```bash
-cd /home/al/app_laravel/titanium-erp
+cd /home/al/docker/titanium-erp
 git pull
 docker compose -f docker-compose.prod.yml up -d --build
 docker compose -f docker-compose.prod.yml exec app php artisan migrate --force
@@ -178,7 +178,7 @@ curl -fsS http://127.0.0.1:8090/up >/dev/null && echo "OK"
 Reset otomatis dijalankan setiap hari pukul `03:00 Asia/Jakarta` oleh container `titanium_erp_scheduler` (hanya ketika `DEMO_MODE=true`). Untuk memicu reset manual kapan saja:
 
 ```bash
-cd /home/al/app_laravel/titanium-erp
+cd /home/al/docker/titanium-erp
 docker compose -f docker-compose.prod.yml exec app php artisan demo:reset
 ```
 
@@ -187,7 +187,7 @@ Command ini menolak berjalan apabila `DEMO_MODE=false`, dan dilindungi tiga lapi
 ### 5.3 Melihat Log & Status
 
 ```bash
-cd /home/al/app_laravel/titanium-erp
+cd /home/al/docker/titanium-erp
 docker compose -f docker-compose.prod.yml ps
 docker compose -f docker-compose.prod.yml logs -f --tail=100 app scheduler db
 ```
@@ -200,7 +200,7 @@ Untuk menghapus Titanium ERP sepenuhnya tanpa menyentuh aplikasi saudara, runtim
 
 1. **Hentikan dan hapus container, network, dan volume milik Titanium ERP saja:**
    ```bash
-   cd /home/al/app_laravel/titanium-erp
+   cd /home/al/docker/titanium-erp
    # Gunakan `down` tanpa `-v` jika masih ingin menyimpan data database & logo
    docker compose -f docker-compose.prod.yml down -v
    ```
@@ -217,6 +217,6 @@ Untuk menghapus Titanium ERP sepenuhnya tanpa menyentuh aplikasi saudara, runtim
    ```
 4. **Hapus folder proyek & DNS record:**
    ```bash
-   rm -rf /home/al/app_laravel/titanium-erp
+   rm -rf /home/al/docker/titanium-erp
    ```
    Terakhir, hapus `A record` `erp` di panel DNS Hostinger. Jika ingin menghapus image Docker lokal bekas Titanium ERP, periksa dulu sebelum menghapus folder proyek dengan `docker compose -f docker-compose.prod.yml images`, lalu hapus kedua tag hasil build Compose secara spesifik: `docker image rm titanium-erp-app titanium-erp-scheduler` (jangan menjalankan `docker system prune`).
