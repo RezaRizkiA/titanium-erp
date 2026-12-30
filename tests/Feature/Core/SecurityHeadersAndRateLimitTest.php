@@ -101,23 +101,27 @@ class SecurityHeadersAndRateLimitTest extends TestCase
 
         $confirmUser = User::factory()->create(['is_active' => true]);
         for ($i = 1; $i <= 5; $i++) {
-            $this->assertNotSame(429, $this->actingAs($confirmUser)->post('/confirm-password', [
+            $this->assertNotSame(429, $this->actingAs($confirmUser)->post("/confirm-password?email=bypass{$i}@titanium-erp.test", [
+                'email' => "body-bypass{$i}@titanium-erp.test",
                 'password' => 'wrong-password',
             ])->getStatusCode());
         }
-        $this->actingAs($confirmUser)->post('/confirm-password', [
+        $this->actingAs($confirmUser)->post('/confirm-password?email=bypass6@titanium-erp.test', [
+            'email' => 'body-bypass6@titanium-erp.test',
             'password' => 'wrong-password',
         ])->assertStatus(429);
 
         $passwordUser = User::factory()->create(['is_active' => true]);
         for ($i = 1; $i <= 5; $i++) {
-            $this->assertNotSame(429, $this->actingAs($passwordUser)->put('/settings/password', [
+            $this->assertNotSame(429, $this->actingAs($passwordUser)->put("/settings/password?email=bypass{$i}@titanium-erp.test", [
+                'email' => "body-bypass{$i}@titanium-erp.test",
                 'current_password' => 'wrong-password',
                 'password' => 'NewPassword123!',
                 'password_confirmation' => 'NewPassword123!',
             ])->getStatusCode());
         }
-        $this->actingAs($passwordUser)->put('/settings/password', [
+        $this->actingAs($passwordUser)->put('/settings/password?email=bypass6@titanium-erp.test', [
+            'email' => 'body-bypass6@titanium-erp.test',
             'current_password' => 'wrong-password',
             'password' => 'NewPassword123!',
             'password_confirmation' => 'NewPassword123!',

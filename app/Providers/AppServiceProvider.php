@@ -44,10 +44,14 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(DiagnosingHealth::class, fn () => DB::select('SELECT 1'));
 
         RateLimiter::for('auth-sensitive', function (Request $request): Limit {
+            if ($request->user() !== null) {
+                return Limit::perMinute(5)->by($request->ip().'|'.$request->user()->id);
+            }
+
             $email = $request->input('email');
             $identifier = is_string($email) && trim($email) !== ''
                 ? mb_strtolower(trim($email))
-                : (string) ($request->user()?->id ?? 'guest');
+                : 'guest';
 
             return Limit::perMinute(5)->by($request->ip().'|'.$identifier);
         });
