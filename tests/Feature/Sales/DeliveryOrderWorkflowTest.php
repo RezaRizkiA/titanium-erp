@@ -151,6 +151,22 @@ class DeliveryOrderWorkflowTest extends TestCase
         ));
     }
 
+    private function seedReplenishmentStock(Warehouse $warehouse, Product $product, int $qty, string $unitCost, User $actor): void
+    {
+        app(StockLedgerService::class)->record(new StockLedgerEntryData(
+            warehouseId: $warehouse->id,
+            productId: $product->id,
+            movementType: StockMovementType::GoodsReceiptIn,
+            quantityDelta: $qty,
+            unitCost: $unitCost,
+            referenceType: 'goods_receipt',
+            referenceId: $product->id,
+            referenceNumber: "GR-{$warehouse->code}-{$product->sku}",
+            actorId: $actor->id,
+            notes: 'Test stock replenishment',
+        ));
+    }
+
     private function createConfirmedSo(
         User $sales,
         Customer $customer,
@@ -333,7 +349,7 @@ class DeliveryOrderWorkflowTest extends TestCase
         $this->assertSame('100000.00', (string) $do2->items()->firstOrFail()->unit_cost);
 
         // Final 2 units after stock replenishment transitions SO to 'delivered'
-        $this->seedOpeningStock($ctx['whJkt'], $ctx['productA'], 2, '120000.00', $ctx['manager']);
+        $this->seedReplenishmentStock($ctx['whJkt'], $ctx['productA'], 2, '120000.00', $ctx['manager']);
         $this->actingAs($ctx['warehouseJkt'])
             ->post('/sales/delivery-orders', [
                 'sales_order_id' => $so->id,
