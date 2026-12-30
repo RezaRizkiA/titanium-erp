@@ -16,7 +16,7 @@ Route::get('/sales-orders/create', [SalesOrderController::class, 'create'])
     ->name('sales-orders.create');
 
 Route::post('/sales-orders', [SalesOrderController::class, 'store'])
-    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SalesOrdersCreate->value])
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SalesOrdersCreate->value, 'idempotent'])
     ->name('sales-orders.store');
 
 Route::get('/sales-orders/{salesOrder}', [SalesOrderController::class, 'show'])
@@ -64,7 +64,7 @@ Route::get('/delivery-orders/create', [DeliveryOrderController::class, 'create']
     ->name('delivery-orders.create');
 
 Route::post('/delivery-orders', [DeliveryOrderController::class, 'store'])
-    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::DeliveryOrdersCreate->value])
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::DeliveryOrdersCreate->value, 'idempotent'])
     ->name('delivery-orders.store');
 
 Route::get('/delivery-orders/{deliveryOrder}', [DeliveryOrderController::class, 'show'])
@@ -100,7 +100,7 @@ Route::get('/sales-invoices/create', [SalesInvoiceController::class, 'create'])
     ->name('sales-invoices.create');
 
 Route::post('/sales-invoices', [SalesInvoiceController::class, 'store'])
-    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SalesInvoicesCreate->value])
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SalesInvoicesCreate->value, 'idempotent'])
     ->name('sales-invoices.store');
 
 Route::get('/sales-invoices/{salesInvoice}', [SalesInvoiceController::class, 'show'])
@@ -132,7 +132,7 @@ Route::get('/customer-payments', [CustomerPaymentController::class, 'index'])
     ->name('customer-payments.index');
 
 Route::post('/sales-invoices/{salesInvoice}/payments', [CustomerPaymentController::class, 'store'])
-    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::CustomerPaymentsCreate->value])
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::CustomerPaymentsCreate->value, 'idempotent'])
     ->name('sales-invoices.payments.store');
 
 Route::post('/customer-payments/{customerPayment}/void', [CustomerPaymentController::class, 'void'])

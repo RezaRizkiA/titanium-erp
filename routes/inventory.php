@@ -24,7 +24,7 @@ Route::get('/transfers/create', [StockTransferController::class, 'create'])
     ->name('transfers.create');
 
 Route::post('/transfers', [StockTransferController::class, 'store'])
-    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockTransfersCreate->value])
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockTransfersCreate->value, 'idempotent'])
     ->name('transfers.store');
 
 Route::get('/transfers/{transfer}', [StockTransferController::class, 'show'])
@@ -64,7 +64,7 @@ Route::get('/stock-opnames/create', [StockOpnameController::class, 'create'])
     ->name('stock-opnames.create');
 
 Route::post('/stock-opnames', [StockOpnameController::class, 'store'])
-    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockOpnamesCreate->value])
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::StockOpnamesCreate->value, 'idempotent'])
     ->name('stock-opnames.store');
 
 Route::get('/stock-opnames/{stockOpname}', [StockOpnameController::class, 'show'])

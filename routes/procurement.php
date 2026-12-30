@@ -16,7 +16,7 @@ Route::get('/purchase-orders/create', [PurchaseOrderController::class, 'create']
     ->name('purchase-orders.create');
 
 Route::post('/purchase-orders', [PurchaseOrderController::class, 'store'])
-    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::PurchaseOrdersCreate->value])
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::PurchaseOrdersCreate->value, 'idempotent'])
     ->name('purchase-orders.store');
 
 Route::get('/purchase-orders/{purchaseOrder}', [PurchaseOrderController::class, 'show'])
@@ -64,7 +64,7 @@ Route::get('/goods-receipts/create', [GoodsReceiptController::class, 'create'])
     ->name('goods-receipts.create');
 
 Route::post('/goods-receipts', [GoodsReceiptController::class, 'store'])
-    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::GoodsReceiptsCreate->value])
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::GoodsReceiptsCreate->value, 'idempotent'])
     ->name('goods-receipts.store');
 
 Route::get('/goods-receipts/{goodsReceipt}', [GoodsReceiptController::class, 'show'])
@@ -100,7 +100,7 @@ Route::get('/supplier-invoices/create', [SupplierInvoiceController::class, 'crea
     ->name('supplier-invoices.create');
 
 Route::post('/supplier-invoices', [SupplierInvoiceController::class, 'store'])
-    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SupplierInvoicesCreate->value])
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SupplierInvoicesCreate->value, 'idempotent'])
     ->name('supplier-invoices.store');
 
 Route::get('/supplier-invoices/{supplierInvoice}', [SupplierInvoiceController::class, 'show'])
@@ -132,7 +132,7 @@ Route::get('/supplier-payments', [SupplierPaymentController::class, 'index'])
     ->name('supplier-payments.index');
 
 Route::post('/supplier-invoices/{supplierInvoice}/payments', [SupplierPaymentController::class, 'store'])
-    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SupplierPaymentsCreate->value])
+    ->middleware(['throttle:erp-writes', 'permission:'.SystemPermission::SupplierPaymentsCreate->value, 'idempotent'])
     ->name('supplier-invoices.payments.store');
 
 Route::post('/supplier-payments/{supplierPayment}/void', [SupplierPaymentController::class, 'void'])

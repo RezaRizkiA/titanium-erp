@@ -8,6 +8,10 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+Schedule::command('idempotency:prune')
+    ->dailyAt('02:30')
+    ->timezone((string) config('demo.reset_timezone', 'Asia/Jakarta'));
+
 if ((bool) config('demo.enabled', false)) {
     Schedule::command('demo:reset')
         ->dailyAt((string) config('demo.reset_time', '03:00'))

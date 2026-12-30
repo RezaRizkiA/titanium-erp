@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useIdempotencyKey } from '@/composables/useIdempotencyKey';
 import { Link, useForm } from '@inertiajs/vue3';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-vue-next';
 import { computed } from 'vue';
@@ -113,6 +114,8 @@ const removeItemRow = (index: number): void => {
     form.items.splice(index, 1);
 };
 
+const idempotency = useIdempotencyKey();
+
 const submit = (): void => {
     const transformed = form.transform((data) => ({
         source_warehouse_id: data.source_warehouse_id ? Number(data.source_warehouse_id) : '',
@@ -128,7 +131,10 @@ const submit = (): void => {
     if (props.method === 'put') {
         transformed.put(props.submitUrl);
     } else {
-        transformed.post(props.submitUrl);
+        transformed.post(props.submitUrl, {
+            headers: idempotency.headers(),
+            onSuccess: () => idempotency.rotate(),
+        });
     }
 };
 </script>
