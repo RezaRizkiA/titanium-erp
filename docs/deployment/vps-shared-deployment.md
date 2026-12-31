@@ -12,8 +12,8 @@ Panduan operasional untuk menayangkan **Titanium ERP** di `https://erp.rezarizki
 | **Container Web (`app`)** | `titanium_erp_app` → `127.0.0.1:8090:8080` | Hanya mendengar dari Nginx host (bukan publik) |
 | **Container Database (`db`)** | `titanium_erp_db` (`postgres:19-alpine`) | **Tanpa `ports:`** ke host; tidak bentrok dengan PG host `5432` |
 | **Container Scheduler** | `titanium_erp_scheduler` (`php artisan schedule:work`) | Menjalankan `demo:reset` harian tanpa menyentuh `crontab` host |
-| **Named Volumes** | `titanium_erp_pgdata:/var/lib/postgresql`, `titanium_erp_storage:/app/storage/app/public` | PostgreSQL 19 menyimpan `PGDATA` di bawah `/var/lib/postgresql/19/docker` |
-| **Batas RAM Total** | `1.152 MiB` (`db 512m` + `app 512m` + `scheduler 128m`) | Aman pada VPS dengan `~12 GiB` free RAM |
+| **Named Volumes** | `titanium_erp_pgdata:/var/lib/postgresql`, `titanium_erp_storage:/app/storage/app/public`, `titanium_erp_runtime:/app/storage/framework/runtime` | PostgreSQL 19 menyimpan `PGDATA` di bawah `/var/lib/postgresql/19/docker`; `runtime` di-share antara `app` dan `scheduler` untuk lock & flag `503` `demo:reset` |
+| **Batas RAM Total** | `1.408 MiB` (`db 512m` + `app 512m` + `scheduler 384m`) | Aman pada VPS dengan `~12 GiB` free RAM |
 | **Batas CPU Total** | `1.50 vCPU` (`db 0.50` + `app 0.75` + `scheduler 0.25`) | Mencegah satu service memonopoli CPU |
 | **Rotasi Log Docker** | `json-file` (`max-size: 10m`, `max-file: 3`) | Maksimal `90 MiB` total di semua container |
 
@@ -67,7 +67,7 @@ Buka `.env` (`nano .env`), isi nilai `APP_KEY` dan `DB_PASSWORD` hasil perintah 
 - `APP_DEBUG=false`
 - `APP_URL=https://erp.rezarizkiakbar.my.id`
 - `APP_PORT=8090`
-- `TRUSTED_PROXIES=*`
+- `TRUSTED_PROXIES=127.0.0.1,172.16.0.0/12`
 - `SESSION_SECURE_COOKIE=true`
 - `DB_HOST=db`
 - `DB_PORT=5432`
@@ -129,7 +129,7 @@ sudo nginx -t
 sudo systemctl reload nginx
 ```
 
-> Template ini **tidak** menggunakan `default_server`, membatasi upload `client_max_body_size 5M;`, dan meneruskan header `Host`, `X-Real-IP`, `X-Forwarded-For`, serta `X-Forwarded-Proto` ke `http://127.0.0.1:8090`.
+> Template ini **tidak** menggunakan `default_server`, membatasi upload `client_max_body_size 5M;`, dan meneruskan header `Host`, `X-Forwarded-Host`, `X-Real-IP`, `X-Forwarded-For` (`$remote_addr` untuk mencegah spoofing IP dari klien), serta `X-Forwarded-Proto` ke `http://127.0.0.1:8090`.
 
 ### 4.3 Pasang Sertifikat SSL (1x Saja)
 
@@ -182,7 +182,7 @@ cd /home/al/docker/titanium-erp
 docker compose -f docker-compose.prod.yml exec app php artisan demo:reset
 ```
 
-Command ini menolak berjalan apabila `DEMO_MODE=false`, dan dilindungi tiga lapis lock agar eksekusi manual dan terjadwal tidak pernah bertabrakan: `storage/framework/demo-reset.lock` (`flock`) bersifat lokal di dalam container (karena `/app/storage/framework` tidak di-share antara `titanium_erp_app` dan `titanium_erp_scheduler`), sedangkan PostgreSQL `pg_try_advisory_lock` (`titanium:demo-reset`) serta lapis sekunder `Cache::lock` berbasis database menyerialisasi eksekusi lintas container.
+Command ini menolak berjalan apabila `DEMO_MODE=false`, dan dilindungi mekanisme sinkronisasi lintas container agar eksekusi manual dan terjadwal tidak pernah bertabrakan: `storage/framework/runtime/demo-reset.lock` (`flock`) berada di shared volume `titanium_erp_runtime` (`/app/storage/framework/runtime` yang di-mount bersama oleh `titanium_erp_app` dan `titanium_erp_scheduler`), PostgreSQL `pg_try_advisory_lock` (`titanium:demo-reset`) menyerialisasi eksekusi di level database, dan penjadwalan `withoutOverlapping()` menggunakan cache store `file` agar tidak ikut hilang saat `migrate:fresh`. Selama reset berjalan, flag `storage/framework/runtime/demo-resetting.json` memicu respons HTTP `503` bersih melalui middleware `EnsureDemoNotResetting` (dan otomatis dibersihkan di blok `finally`).
 
 ### 5.3 Melihat Log & Status
 
