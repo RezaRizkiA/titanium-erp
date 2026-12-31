@@ -4,6 +4,7 @@ namespace App\Http\Requests\Procurement;
 
 use App\Enums\PaymentMethod;
 use App\Enums\SystemPermission;
+use App\Models\SupplierInvoice;
 use DateTimeImmutable;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -14,7 +15,13 @@ class StoreSupplierInvoicePaymentRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && $user->can(SystemPermission::SupplierPaymentsCreate->value);
+        if ($user === null || ! $user->can(SystemPermission::SupplierPaymentsCreate->value)) {
+            return false;
+        }
+
+        $invoice = $this->route('supplierInvoice');
+
+        return ! ($invoice instanceof SupplierInvoice) || $invoice->isVisibleTo($user);
     }
 
     protected function prepareForValidation(): void

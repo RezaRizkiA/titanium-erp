@@ -5,13 +5,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { hasFlashError, useIdempotencyKey } from '@/composables/useIdempotencyKey';
 import { usePermission } from '@/composables/usePermission';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { formatCurrency, formatPaymentTerms } from '@/lib/formatters';
 import { type BreadcrumbItem, type SharedData } from '@/types';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { AlertTriangle, ArrowLeft, Ban, Banknote, CheckCircle2, Edit3, Eye, Send, Trash2, Undo2, XCircle } from 'lucide-vue-next';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 interface CustomerRef {
     id: number;
@@ -169,6 +170,13 @@ const showPostDialog = ref(false);
 const showCancelDraftDialog = ref(false);
 const showVoidDialog = ref(false);
 const showRecordPaymentDialog = ref(false);
+const idempotency = useIdempotencyKey();
+
+watch(showRecordPaymentDialog, (open) => {
+    if (open) {
+        idempotency.rotate();
+    }
+});
 const showVoidPaymentDialog = ref(false);
 const selectedPaymentToVoid = ref<PaymentRow | null>(null);
 const actionProcessing = ref(false);
@@ -254,7 +262,13 @@ const openRecordPaymentDialog = (): void => {
 const submitRecordPayment = (): void => {
     paymentForm.post(route('sales.sales-invoices.payments.store', { salesInvoice: props.invoice.id }), {
         preserveScroll: true,
-        onSuccess: () => {
+        headers: idempotency.headers(),
+        onSuccess: (page) => {
+            if (hasFlashError(page)) {
+                return;
+            }
+
+            idempotency.rotate();
             showRecordPaymentDialog.value = false;
             paymentForm.reset();
             paymentForm.clearErrors();
@@ -982,6 +996,14 @@ const statusBadgeClass = (status: string): string => {
                     </DialogDescription>
                 </DialogHeader>
                 <form class="space-y-4" @submit.prevent="submitRecordPayment">
+                    <div
+                        v-if="flashError"
+                        class="flex items-center gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                    >
+                        <XCircle class="h-4 w-4 shrink-0" />
+                        <span>{{ flashError }}</span>
+                    </div>
+
                     <div
                         v-if="paymentStatusError"
                         class="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"

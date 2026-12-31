@@ -94,7 +94,7 @@ class StoreDeliveryOrderRequest extends FormRequest
             'shipping_address' => ['nullable', 'string', 'max:1000'],
             'vehicle_number' => ['nullable', 'string', 'max:50'],
             'notes' => ['nullable', 'string', 'max:1000'],
-            'items' => ['required', 'array', 'min:1'],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.sales_order_item_id' => ['bail', 'required', 'integer', 'distinct', 'exists:sales_order_items,id'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:2147483647'],
             'items.*.notes' => ['nullable', 'string', 'max:255'],

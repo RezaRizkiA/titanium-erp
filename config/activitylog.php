@@ -18,6 +18,12 @@ return [
     'clean_after_days' => 365,
 
     /*
+     * Opt-in weekly cleanup schedule for `activitylog:clean --force`.
+     * Never scheduled while demo mode is enabled.
+     */
+    'auto_clean_enabled' => (bool) env('AUDIT_LOG_CLEAN_ENABLED', false),
+
+    /*
      * If no log name is passed to the activity() helper
      * we use this default log name.
      */

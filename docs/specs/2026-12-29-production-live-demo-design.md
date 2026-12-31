@@ -4,7 +4,7 @@
 **Status:** Approved  
 **Studi Kasus Bisnis:** Perusahaan Distribusi / Trading B2B Multi-Gudang (*PT Titanium Jaya Distribusi*)  
 **Model Sistem:** Single-Company Internal ERP (Non-SaaS, Multi-Gudang)  
-**Target Deployment:** Shared VPS (`/home/al/app_laravel/titanium-erp`, user SSH bersama `al`, 15 GiB RAM / 12 GiB free / 194 GiB disk, host Nginx di port `80`/`443`, host PostgreSQL di `127.0.0.1:5432`) + portabel ke Railway/Render  
+**Target Deployment:** Shared VPS (`/home/al/docker/titanium-erp`, user SSH bersama `al`, 15 GiB RAM / 12 GiB free / 194 GiB disk, host Nginx di port `80`/`443`, host PostgreSQL di `127.0.0.1:5432`) + portabel ke Railway/Render  
 **Target Domain:** `https://erp.rezarizkiakbar.my.id` (DNS Hostinger)  
 **Prasyarat:** Modul 1–5 (*Completed & Verified*)
 
@@ -229,7 +229,7 @@ Saat `DEMO_MODE=true`, seluruh aksi destruktif/penguncian terhadap 8 akun demo b
    * `client_max_body_size 5M;` (cukup untuk upload logo max 2 MB + overhead form).
    * `proxy_pass http://127.0.0.1:8090;` lengkap dengan header `Host`, `X-Real-IP`, `X-Forwarded-For`, dan `X-Forwarded-Proto`.
 2. **`docs/deployment/vps-shared-deployment.md` (Bahasa Indonesia):**
-   * **Aturan Emas VPS Bersama:** clone menggunakan akun GitLab saudara (role `Reporter`) ke `/home/al/app_laravel/titanium-erp`, larangan mengubah `~/.ssh`, `git config --global`, `crontab` host, dan larangan keras `docker system prune` / `docker volume prune` / `docker image prune -a`.
+   * **Aturan Emas VPS Bersama:** clone menggunakan akun GitLab saudara (role `Reporter`) ke `/home/al/docker/titanium-erp`, larangan mengubah `~/.ssh`, `git config --global`, `crontab` host, dan larangan keras `docker system prune` / `docker volume prune` / `docker image prune -a`.
    * **Setup Pertama Kali:** buat `.env` dari `.env.production.example`, generate `APP_KEY` & password DB acak, `chmod 600 .env`, jalankan `docker compose -f docker-compose.prod.yml up -d --build`, jalankan `migrate --force --seed`, verifikasi `curl -i http://127.0.0.1:8090/up`.
    * **Domain Hostinger, Nginx Vhost & Certbot:** tambah `A record` `erp.rezarizkiakbar.my.id` → IP VPS, salin 1 file vhost ke `/etc/nginx/sites-available/erp.rezarizkiakbar.my.id` + symlink ke `sites-enabled/`, uji `sudo nginx -t`, terapkan dengan `sudo systemctl reload nginx` (bukan `restart`), lalu pasang SSL 1x dengan `sudo certbot --nginx -d erp.rezarizkiakbar.my.id`.
    * **Operasional Rutin:** update kode (`git pull` + `docker compose -f docker-compose.prod.yml up -d --build` + `migrate --force` bila ada migrasi baru — tanpa menyentuh Nginx lagi), reset demo manual (`docker compose -f docker-compose.prod.yml exec app php artisan demo:reset`), serta prosedur uninstall bersih tanpa menyentuh aplikasi saudara.

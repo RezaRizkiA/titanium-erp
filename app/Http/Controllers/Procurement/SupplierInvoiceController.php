@@ -36,6 +36,8 @@ class SupplierInvoiceController extends Controller
 
     public function index(Request $request): Response
     {
+        /** @var User $user */
+        $user = $request->user();
         $search = QueryFilter::string($request, 'search');
         $rawStatus = QueryFilter::string($request, 'status');
         $selectedSupplierId = QueryFilter::positiveBigint(QueryFilter::string($request, 'supplier_id'));
@@ -49,8 +51,8 @@ class SupplierInvoiceController extends Controller
 
         [$dateFrom, $dateTo] = $this->validateDateRange($request);
 
-        // Company-wide AP KPIs: NEVER filter by accessibleWarehouseIds().
         $kpiQuery = SupplierInvoice::query()
+            ->visibleTo($user)
             ->whereIn('status', [
                 SupplierInvoiceStatus::Unpaid->value,
                 SupplierInvoiceStatus::PartiallyPaid->value,
@@ -73,6 +75,7 @@ class SupplierInvoiceController extends Controller
         ];
 
         $query = SupplierInvoice::query()
+            ->visibleTo($user)
             ->with([
                 'purchaseOrder:id,po_number,warehouse_id',
                 'purchaseOrder.warehouse:id,code,name',
@@ -165,11 +168,23 @@ class SupplierInvoiceController extends Controller
 
     public function create(Request $request): Response
     {
+        /** @var User $user */
+        $user = $request->user();
         $requestedPoId = QueryFilter::positiveBigint(QueryFilter::string($request, 'purchase_order_id'));
 
+        if ($requestedPoId !== null) {
+            $requestedPo = PurchaseOrder::query()->select(['id', 'warehouse_id'])->find($requestedPoId);
+
+            if ($requestedPo !== null && ! $user->canAccessWarehouse((int) $requestedPo->warehouse_id)) {
+                abort(403, 'You do not have access to this purchase order.');
+            }
+        }
+
         $billableOrders = PurchaseOrder::query()
-            ->whereHas('goodsReceipts', static function ($query): void {
-                $query->where('status', GoodsReceiptStatus::Posted->value)
+            ->visibleTo($user)
+            ->whereHas('goodsReceipts', static function ($query) use ($user): void {
+                $query->visibleTo($user)
+                    ->where('status', GoodsReceiptStatus::Posted->value)
                     ->whereDoesntHave('supplierInvoices', static fn ($q) => $q->where('supplier_invoice_goods_receipts.is_active_claim', true));
             })
             ->with([
@@ -178,6 +193,7 @@ class SupplierInvoiceController extends Controller
                 'items.product:id,sku,name,uom_id,is_active',
                 'items.product.uom:id,code',
                 'goodsReceipts' => static fn ($query) => $query
+                    ->visibleTo($user)
                     ->where('status', GoodsReceiptStatus::Posted->value)
                     ->whereDoesntHave('supplierInvoices', static fn ($q) => $q->where('supplier_invoice_goods_receipts.is_active_claim', true))
                     ->with('items:id,goods_receipt_id,purchase_order_item_id,quantity')
@@ -212,8 +228,12 @@ class SupplierInvoiceController extends Controller
             ->with('success', "Supplier invoice draft {$invoice->invoice_number} created.");
     }
 
-    public function show(SupplierInvoice $supplierInvoice): Response
+    public function show(Request $request, SupplierInvoice $supplierInvoice): Response
     {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($supplierInvoice->isVisibleTo($user), 403, 'You do not have access to this supplier invoice.');
+
         $supplierInvoice->load([
             'purchaseOrder:id,po_number,warehouse_id,status,payment_terms_days,tax_rate',
             'purchaseOrder.warehouse:id,code,name,is_active',
@@ -338,6 +358,10 @@ class SupplierInvoiceController extends Controller
 
     public function edit(Request $request, SupplierInvoice $supplierInvoice): Response|RedirectResponse|JsonResponse
     {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($supplierInvoice->isVisibleTo($user), 403, 'You do not have access to this supplier invoice.');
+
         if ($supplierInvoice->status !== SupplierInvoiceStatus::Draft) {
             if ($request->expectsJson()) {
                 return response()->json([
@@ -409,6 +433,7 @@ class SupplierInvoiceController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        abort_unless($supplierInvoice->isVisibleTo($user), 403, 'You do not have access to this supplier invoice.');
 
         $rawReason = $request->input('cancellation_reason');
         if (is_string($rawReason)) {
@@ -430,6 +455,7 @@ class SupplierInvoiceController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        abort_unless($supplierInvoice->isVisibleTo($user), 403, 'You do not have access to this supplier invoice.');
 
         $invoice = $this->supplierInvoiceService->post($user, $supplierInvoice);
 

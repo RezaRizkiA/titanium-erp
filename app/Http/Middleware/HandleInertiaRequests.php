@@ -7,10 +7,14 @@ use App\Models\CompanyProfile;
 use App\Support\DemoMode;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Middleware;
+use Throwable;
 
 class HandleInertiaRequests extends Middleware
 {
+    public const COMPANY_PROFILE_CACHE_KEY = 'company_profile:shared';
+
     /**
      * The root template that's loaded on the first page visit.
      *
@@ -42,17 +46,12 @@ class HandleInertiaRequests extends Middleware
         [$message, $author] = str(Inspiring::quotes()->random())->explode('-');
 
         $user = $request->user();
-        $company = CompanyProfile::query()->find(1);
 
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             'quote' => ['message' => trim($message), 'author' => trim($author)],
-            'company' => [
-                'name' => $company?->name ?? 'PT Titanium Jaya Distribusi',
-                'logo_url' => $company?->logoUrl(),
-                'currency_code' => $company?->currency_code ?? 'IDR',
-            ],
+            'company' => $this->sharedCompanyProfile(),
             'auth' => [
                 'user' => $user ? [
                     'id' => $user->id,
@@ -93,5 +92,40 @@ class HandleInertiaRequests extends Middleware
                     'enabled' => false,
                 ],
         ];
+    }
+
+    /**
+     * @return array{name: string, logo_url: string|null, currency_code: string}
+     */
+    protected function sharedCompanyProfile(): array
+    {
+        try {
+            /** @var array{name: string, logo_url: string|null, currency_code: string} */
+            return Cache::remember(self::COMPANY_PROFILE_CACHE_KEY, 300, static function (): array {
+                $company = CompanyProfile::query()->find(1);
+
+                return [
+                    'name' => $company?->name ?? 'PT Titanium Jaya Distribusi',
+                    'logo_url' => $company?->logoUrl(),
+                    'currency_code' => $company?->currency_code ?? 'IDR',
+                ];
+            });
+        } catch (Throwable) {
+            try {
+                $company = CompanyProfile::query()->find(1);
+
+                return [
+                    'name' => $company?->name ?? 'PT Titanium Jaya Distribusi',
+                    'logo_url' => $company?->logoUrl(),
+                    'currency_code' => $company?->currency_code ?? 'IDR',
+                ];
+            } catch (Throwable) {
+                return [
+                    'name' => 'PT Titanium Jaya Distribusi',
+                    'logo_url' => null,
+                    'currency_code' => 'IDR',
+                ];
+            }
+        }
     }
 }

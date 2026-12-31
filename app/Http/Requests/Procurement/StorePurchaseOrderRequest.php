@@ -117,7 +117,7 @@ class StorePurchaseOrderRequest extends FormRequest
             'expected_delivery_date' => ['bail', 'nullable', 'string', 'date_format:Y-m-d', $strictDateRule, 'after_or_equal:order_date'],
             'tax_rate' => ['bail', 'required', 'numeric', 'between:0,100', 'regex:/^\d+(?:\.\d{1,2})?$/'],
             'notes' => ['nullable', 'string', 'max:1000'],
-            'items' => ['required', 'array', 'min:1'],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.product_id' => ['bail', 'required', 'integer', 'distinct', $activeProductRule],
             'items.*.ordered_qty' => ['required', 'integer', 'min:1', 'max:2147483647'],
             'items.*.unit_price' => ['bail', 'required', 'numeric', 'gt:0', 'max:9999999999999.99', 'regex:/^\d+(?:\.\d{1,2})?$/'],

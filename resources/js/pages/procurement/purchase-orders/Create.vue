@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { hasFlashError, useIdempotencyKey } from '@/composables/useIdempotencyKey';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { formatCurrency, formatPaymentTerms } from '@/lib/formatters';
 import { type BreadcrumbItem, type SharedData } from '@/types';
@@ -160,6 +161,8 @@ const removeItemRow = (index: number): void => {
     form.items.splice(index, 1);
 };
 
+const idempotency = useIdempotencyKey();
+
 const submit = (): void => {
     form.transform((data) => ({
         supplier_id: data.supplier_id ? Number(data.supplier_id) : '',
@@ -174,7 +177,16 @@ const submit = (): void => {
             unit_price: item.unit_price,
             notes: item.notes,
         })),
-    })).post(route('procurement.purchase-orders.store'));
+    })).post(route('procurement.purchase-orders.store'), {
+        headers: idempotency.headers(),
+        onSuccess: (page) => {
+            if (hasFlashError(page)) {
+                return;
+            }
+
+            idempotency.rotate();
+        },
+    });
 };
 </script>
 

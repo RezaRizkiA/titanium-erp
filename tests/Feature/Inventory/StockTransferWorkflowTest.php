@@ -361,12 +361,12 @@ class StockTransferWorkflowTest extends TestCase
         $ledger->record(new StockLedgerEntryData(
             warehouseId: $whJkt->id,
             productId: $productA->id,
-            movementType: StockMovementType::OpeningStock,
+            movementType: StockMovementType::GoodsReceiptIn,
             quantityDelta: 10,
             unitCost: '200.00',
-            referenceType: 'stock_opname',
+            referenceType: 'goods_receipt',
             referenceId: 99,
-            referenceNumber: 'OPN-JKT-INTERIM',
+            referenceNumber: 'GR-JKT-INTERIM',
             actorId: $manager->id,
         ));
 

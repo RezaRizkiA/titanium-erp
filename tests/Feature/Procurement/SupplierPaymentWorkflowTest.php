@@ -606,13 +606,23 @@ class SupplierPaymentWorkflowTest extends TestCase
         ]);
         $invoiceService->voidPayment($ctx['manager'], $paySby, 'Giro cancelled');
 
-        // Warehouse-scoped user WITH supplier-payments.view sees ALL payments across warehouses
-        $this->actingAs($ctx['scopedPaymentViewer'])
+        // All-warehouse Finance sees ALL payments across warehouses.
+        $this->actingAs($ctx['finance'])
             ->get(route('procurement.supplier-payments.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('procurement/supplier-payments/Index')
                 ->has('payments.data', 2)
+            );
+
+        // Warehouse-scoped user WITH supplier-payments.view sees only WH-JKT-01 payments.
+        $this->actingAs($ctx['scopedPaymentViewer'])
+            ->get(route('procurement.supplier-payments.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('procurement/supplier-payments/Index')
+                ->has('payments.data', 1)
+                ->where('payments.data.0.id', $payJkt->id)
             );
 
         // RBAC matrix: Warehouse & Sales -> 403

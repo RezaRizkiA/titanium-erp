@@ -3,6 +3,9 @@
 namespace App\Http\Requests\Sales;
 
 use App\Enums\SystemPermission;
+use App\Models\DeliveryOrder;
+use App\Models\SalesInvoice;
+use App\Support\QueryFilter;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -12,7 +15,59 @@ class UpdateSalesInvoiceRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && $user->can(SystemPermission::SalesInvoicesCreate->value);
+        if ($user === null || ! $user->can(SystemPermission::SalesInvoicesCreate->value)) {
+            return false;
+        }
+
+        $invoice = $this->route('salesInvoice');
+
+        if ($invoice instanceof SalesInvoice && ! $invoice->isVisibleTo($user)) {
+            return false;
+        }
+
+        if (! $user->hasAllWarehouseAccess()) {
+            $doIds = $this->normalizePositiveIds($this->input('delivery_order_ids'));
+
+            if ($doIds !== []) {
+                $accessibleIds = $user->accessibleWarehouseIds() ?? [];
+                $hasOutOfScopeDo = DeliveryOrder::query()
+                    ->whereIn('id', $doIds)
+                    ->when(
+                        $accessibleIds !== [],
+                        static fn ($query) => $query->whereNotIn('warehouse_id', $accessibleIds),
+                    )
+                    ->exists();
+
+                if ($hasOutOfScopeDo) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function normalizePositiveIds(mixed $rawIds): array
+    {
+        if (! is_array($rawIds)) {
+            return [];
+        }
+
+        $ids = [];
+        foreach ($rawIds as $rawId) {
+            $id = is_int($rawId)
+                ? ($rawId > 0 ? $rawId : null)
+                : (is_string($rawId) ? QueryFilter::positiveBigint($rawId) : null);
+
+            if ($id !== null) {
+                $ids[] = $id;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 
     protected function prepareForValidation(): void

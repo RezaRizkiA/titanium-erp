@@ -5,6 +5,8 @@ import path from 'path';
 import tailwindcss from 'tailwindcss';
 import { defineConfig } from 'vite';
 
+const hmrHost = process.env.VITE_HMR_HOST;
+
 export default defineConfig({
     plugins: [
         laravel({
@@ -20,6 +22,15 @@ export default defineConfig({
             },
         }),
     ],
+    ...(hmrHost
+        ? {
+              server: {
+                  hmr: {
+                      host: hmrHost,
+                  },
+              },
+          }
+        : {}),
     resolve: {
         alias: {
             '@': path.resolve(__dirname, './resources/js'),

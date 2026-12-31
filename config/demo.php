@@ -18,6 +18,30 @@ return [
         'inactive@titanium-erp.test',
     ],
 
+    'protected_master_codes' => [
+        'warehouses' => ['WH-JKT-01', 'WH-SBY-01'],
+        'categories' => ['CAT-ELK', 'CAT-FST', 'CAT-LUB', 'CAT-PPE'],
+        'uoms' => ['PCS', 'BOX', 'DRUM', 'ROLL', 'SET'],
+        'products' => [
+            'ELK-CBL-NYM315',
+            'ELK-CBL-NYY425',
+            'ELK-MCB-1P16',
+            'FST-BLT-M12SS',
+            'FST-ANC-M10ZN',
+            'LUB-HYD-ISO46',
+            'LUB-GRS-EP2',
+            'PPE-HLM-IND',
+            'PPE-KIT-STD',
+        ],
+        'suppliers' => ['SUP-001', 'SUP-002', 'SUP-003'],
+        'customers' => ['CUST-001', 'CUST-002', 'CUST-003', 'CUST-004'],
+    ],
+
+    'quotas' => [
+        'warehouses' => 15,
+        'products' => 200,
+    ],
+
     'accounts' => [
         [
             'label' => 'Super Admin',

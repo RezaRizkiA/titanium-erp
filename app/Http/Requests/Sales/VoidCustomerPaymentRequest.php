@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Sales;
 
 use App\Enums\SystemPermission;
+use App\Models\CustomerPayment;
 use Illuminate\Foundation\Http\FormRequest;
 
 class VoidCustomerPaymentRequest extends FormRequest
@@ -11,7 +12,13 @@ class VoidCustomerPaymentRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && $user->can(SystemPermission::CustomerPaymentsVoid->value);
+        if ($user === null || ! $user->can(SystemPermission::CustomerPaymentsVoid->value)) {
+            return false;
+        }
+
+        $payment = $this->route('customerPayment');
+
+        return ! ($payment instanceof CustomerPayment) || $payment->isVisibleTo($user);
     }
 
     protected function prepareForValidation(): void

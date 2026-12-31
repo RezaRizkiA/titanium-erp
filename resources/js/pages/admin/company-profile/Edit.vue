@@ -36,6 +36,9 @@ const breadcrumbs: BreadcrumbItem[] = [
 
 const page = usePage<SharedData>();
 
+const isDemoMode = computed(() => Boolean(page.props.demo?.enabled));
+const canEdit = computed(() => props.canUpdate && !isDemoMode.value);
+
 const flashSuccess = computed(() => page.props.flash?.success ?? null);
 const flashError = computed(() => page.props.flash?.error ?? null);
 
@@ -106,7 +109,7 @@ const handleLogoChange = (event: Event): void => {
 };
 
 const submit = (): void => {
-    if (!props.canUpdate) {
+    if (!canEdit.value) {
         return;
     }
 
@@ -120,7 +123,7 @@ const submit = (): void => {
 };
 
 const removeLogo = (): void => {
-    if (!props.canUpdate || !props.profile.logo_url) {
+    if (!canEdit.value || !props.profile.logo_url) {
         return;
     }
 
@@ -166,7 +169,15 @@ onBeforeUnmount(() => {
             </div>
 
             <div
-                v-if="!canUpdate"
+                v-if="isDemoMode"
+                class="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+                <Lock class="h-4 w-4 shrink-0" />
+                <span>Company profile and logo are locked to read-only in Demo Mode.</span>
+            </div>
+
+            <div
+                v-else-if="!canUpdate"
                 class="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
             >
                 <Lock class="h-4 w-4 shrink-0" />
@@ -185,7 +196,7 @@ onBeforeUnmount(() => {
                             <Input
                                 id="company-name"
                                 v-model="form.name"
-                                :disabled="!canUpdate || form.processing"
+                                :disabled="!canEdit || form.processing"
                                 required
                                 maxlength="150"
                                 placeholder="PT Titanium Jaya Distribusi"
@@ -199,7 +210,7 @@ onBeforeUnmount(() => {
                                 <Input
                                     id="company-tax-id"
                                     v-model="form.tax_id"
-                                    :disabled="!canUpdate || form.processing"
+                                    :disabled="!canEdit || form.processing"
                                     maxlength="50"
                                     placeholder="01.234.567.8-901.000"
                                 />
@@ -220,7 +231,7 @@ onBeforeUnmount(() => {
                                     id="company-email"
                                     v-model="form.email"
                                     type="email"
-                                    :disabled="!canUpdate || form.processing"
+                                    :disabled="!canEdit || form.processing"
                                     maxlength="150"
                                     placeholder="info@titanium-erp.test"
                                 />
@@ -232,7 +243,7 @@ onBeforeUnmount(() => {
                                 <Input
                                     id="company-phone"
                                     v-model="form.phone"
-                                    :disabled="!canUpdate || form.processing"
+                                    :disabled="!canEdit || form.processing"
                                     maxlength="30"
                                     placeholder="021-5550199"
                                 />
@@ -245,7 +256,7 @@ onBeforeUnmount(() => {
                             <textarea
                                 id="company-address"
                                 v-model="form.address"
-                                :disabled="!canUpdate || form.processing"
+                                :disabled="!canEdit || form.processing"
                                 rows="4"
                                 maxlength="1000"
                                 placeholder="Full street address, industrial estate, city, postal code"
@@ -254,7 +265,7 @@ onBeforeUnmount(() => {
                             <InputError :message="form.errors.address" />
                         </div>
 
-                        <div v-if="canUpdate" class="flex items-center justify-end gap-3 pt-2">
+                        <div v-if="canEdit" class="flex items-center justify-end gap-3 pt-2">
                             <Button type="submit" :disabled="form.processing || isRemovingLogo">
                                 {{ form.processing ? 'Saving...' : 'Save Changes' }}
                             </Button>
@@ -283,7 +294,7 @@ onBeforeUnmount(() => {
                             <p v-else-if="!profile.logo_url" class="mt-3 text-xs text-muted-foreground">No custom logo uploaded</p>
                         </div>
 
-                        <div v-if="canUpdate" class="space-y-3">
+                        <div v-if="canEdit" class="space-y-3">
                             <HeadingSmall title="Upload New Logo" description="Accepted formats: JPG, JPEG, PNG, WEBP (max 2 MB)." />
 
                             <div class="grid gap-2">

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { hasFlashError, useIdempotencyKey } from '@/composables/useIdempotencyKey';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { formatCurrency } from '@/lib/formatters';
 import { type BreadcrumbItem, type SharedData } from '@/types';
@@ -166,6 +167,8 @@ const selectedItemErrors = computed(() => {
         .map(([, value]) => value as string);
 });
 
+const idempotency = useIdempotencyKey();
+
 const submit = (): void => {
     form.transform((data) => ({
         purchase_order_id: data.purchase_order_id ? Number(data.purchase_order_id) : '',
@@ -179,7 +182,16 @@ const submit = (): void => {
                 quantity: row.quantity === '' ? '' : Number(row.quantity),
                 notes: row.notes,
             })),
-    })).post(route('procurement.goods-receipts.store'));
+    })).post(route('procurement.goods-receipts.store'), {
+        headers: idempotency.headers(),
+        onSuccess: (page) => {
+            if (hasFlashError(page)) {
+                return;
+            }
+
+            idempotency.rotate();
+        },
+    });
 };
 </script>
 

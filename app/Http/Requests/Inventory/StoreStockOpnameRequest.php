@@ -111,7 +111,7 @@ class StoreStockOpnameRequest extends FormRequest
             'type' => ['required', 'string', Rule::enum(StockOpnameType::class)],
             'counted_at' => ['bail', 'required', 'string', $strictDateRule],
             'notes' => ['nullable', 'string', 'max:1000'],
-            'items' => ['required', 'array', 'min:1'],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.product_id' => ['bail', 'required', 'integer', 'distinct', $activeProductRule],
             'items.*.counted_qty' => ['required', 'integer', 'min:'.($isOpeningStock ? 1 : 0), 'max:2147483647'],
             'items.*.unit_cost' => $isOpeningStock

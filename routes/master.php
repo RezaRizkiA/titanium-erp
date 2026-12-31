@@ -13,15 +13,15 @@ Route::get('/warehouses', [WarehouseController::class, 'index'])
     ->name('warehouses.index');
 
 Route::post('/warehouses', [WarehouseController::class, 'store'])
-    ->middleware('permission:warehouses.create')
+    ->middleware(['throttle:erp-writes', 'permission:warehouses.create'])
     ->name('warehouses.store');
 
 Route::put('/warehouses/{warehouse}', [WarehouseController::class, 'update'])
-    ->middleware('permission:warehouses.update')
+    ->middleware(['throttle:erp-writes', 'permission:warehouses.update'])
     ->name('warehouses.update');
 
 Route::patch('/warehouses/{warehouse}/toggle-status', [WarehouseController::class, 'toggleStatus'])
-    ->middleware('permission:warehouses.update')
+    ->middleware(['throttle:erp-writes', 'permission:warehouses.update'])
     ->name('warehouses.toggle-status');
 
 Route::get('/categories', [CategoryController::class, 'index'])
@@ -29,15 +29,15 @@ Route::get('/categories', [CategoryController::class, 'index'])
     ->name('categories.index');
 
 Route::post('/categories', [CategoryController::class, 'store'])
-    ->middleware('permission:categories.create')
+    ->middleware(['throttle:erp-writes', 'permission:categories.create'])
     ->name('categories.store');
 
 Route::put('/categories/{category}', [CategoryController::class, 'update'])
-    ->middleware('permission:categories.update')
+    ->middleware(['throttle:erp-writes', 'permission:categories.update'])
     ->name('categories.update');
 
 Route::patch('/categories/{category}/toggle-status', [CategoryController::class, 'toggleStatus'])
-    ->middleware('permission:categories.update')
+    ->middleware(['throttle:erp-writes', 'permission:categories.update'])
     ->name('categories.toggle-status');
 
 Route::get('/uoms', [UomController::class, 'index'])
@@ -45,15 +45,15 @@ Route::get('/uoms', [UomController::class, 'index'])
     ->name('uoms.index');
 
 Route::post('/uoms', [UomController::class, 'store'])
-    ->middleware('permission:uoms.create')
+    ->middleware(['throttle:erp-writes', 'permission:uoms.create'])
     ->name('uoms.store');
 
 Route::put('/uoms/{uom}', [UomController::class, 'update'])
-    ->middleware('permission:uoms.update')
+    ->middleware(['throttle:erp-writes', 'permission:uoms.update'])
     ->name('uoms.update');
 
 Route::patch('/uoms/{uom}/toggle-status', [UomController::class, 'toggleStatus'])
-    ->middleware('permission:uoms.update')
+    ->middleware(['throttle:erp-writes', 'permission:uoms.update'])
     ->name('uoms.toggle-status');
 
 Route::get('/products', [ProductController::class, 'index'])
@@ -61,15 +61,15 @@ Route::get('/products', [ProductController::class, 'index'])
     ->name('products.index');
 
 Route::post('/products', [ProductController::class, 'store'])
-    ->middleware('permission:products.create')
+    ->middleware(['throttle:erp-writes', 'permission:products.create'])
     ->name('products.store');
 
 Route::put('/products/{product}', [ProductController::class, 'update'])
-    ->middleware('permission:products.update')
+    ->middleware(['throttle:erp-writes', 'permission:products.update'])
     ->name('products.update');
 
 Route::patch('/products/{product}/toggle-status', [ProductController::class, 'toggleStatus'])
-    ->middleware('permission:products.update')
+    ->middleware(['throttle:erp-writes', 'permission:products.update'])
     ->name('products.toggle-status');
 
 Route::get('/suppliers', [SupplierController::class, 'index'])
@@ -77,15 +77,15 @@ Route::get('/suppliers', [SupplierController::class, 'index'])
     ->name('suppliers.index');
 
 Route::post('/suppliers', [SupplierController::class, 'store'])
-    ->middleware('permission:suppliers.create')
+    ->middleware(['throttle:erp-writes', 'permission:suppliers.create'])
     ->name('suppliers.store');
 
 Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])
-    ->middleware('permission:suppliers.update')
+    ->middleware(['throttle:erp-writes', 'permission:suppliers.update'])
     ->name('suppliers.update');
 
 Route::patch('/suppliers/{supplier}/toggle-status', [SupplierController::class, 'toggleStatus'])
-    ->middleware('permission:suppliers.update')
+    ->middleware(['throttle:erp-writes', 'permission:suppliers.update'])
     ->name('suppliers.toggle-status');
 
 Route::get('/customers', [CustomerController::class, 'index'])
@@ -93,17 +93,17 @@ Route::get('/customers', [CustomerController::class, 'index'])
     ->name('customers.index');
 
 Route::post('/customers', [CustomerController::class, 'store'])
-    ->middleware('permission:customers.create')
+    ->middleware(['throttle:erp-writes', 'permission:customers.create'])
     ->name('customers.store');
 
 Route::put('/customers/{customer}', [CustomerController::class, 'update'])
-    ->middleware('permission:customers.update')
+    ->middleware(['throttle:erp-writes', 'permission:customers.update'])
     ->name('customers.update');
 
 Route::patch('/customers/{customer}/toggle-status', [CustomerController::class, 'toggleStatus'])
-    ->middleware('permission:customers.update')
+    ->middleware(['throttle:erp-writes', 'permission:customers.update'])
     ->name('customers.toggle-status');
 
 Route::patch('/customers/{customer}/credit-terms', [CustomerController::class, 'updateCreditTerms'])
-    ->middleware('permission:customers.manage-credit')
+    ->middleware(['throttle:erp-writes', 'permission:customers.manage-credit'])
     ->name('customers.update-credit-terms');

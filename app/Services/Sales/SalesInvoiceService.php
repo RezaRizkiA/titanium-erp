@@ -7,6 +7,7 @@ use App\Enums\DeliveryOrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\SalesInvoiceStatus;
 use App\Enums\SalesOrderStatus;
+use App\Models\Customer;
 use App\Models\CustomerPayment;
 use App\Models\DeliveryOrder;
 use App\Models\SalesInvoice;
@@ -39,12 +40,13 @@ class SalesInvoiceService
             return DB::transaction(function () use ($actor, $data): SalesInvoice {
                 // Canonical lock order: sales_orders -> sales_order_items (id ASC) -> delivery_orders (id ASC)
                 $so = $this->lockSalesOrderById((int) $data['sales_order_id']);
+                abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
                 $soItems = $this->lockSalesOrderItems($so);
 
                 $this->assertSalesOrderInvoicable($so);
 
                 $doIds = $this->normalizeDeliveryOrderIds($data['delivery_order_ids'] ?? []);
-                $this->assertDeliveryOrdersBelongToSalesOrderWithoutLock($so, $doIds);
+                $this->assertDeliveryOrdersBelongToSalesOrderWithoutLock($actor, $so, $doIds);
                 $lockedDos = $this->lockDeliveryOrdersByIds((int) $so->id, $doIds);
 
                 $this->assertDeliveryOrdersClaimable($so, $doIds, $lockedDos, null);
@@ -124,11 +126,12 @@ class SalesInvoiceService
             return DB::transaction(function () use ($actor, $invoice, $data): SalesInvoice {
                 // Canonical lock order: sales_orders -> sales_order_items (id ASC) -> union(old, new) delivery_orders (id ASC) -> sales_invoices
                 $so = $this->lockSalesOrderById((int) $invoice->sales_order_id);
+                abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
                 $soItems = $this->lockSalesOrderItems($so);
 
                 $existingDoIds = $this->fetchAttachedDeliveryOrderIds((int) $invoice->id);
                 $newDoIds = $this->normalizeDeliveryOrderIds($data['delivery_order_ids'] ?? []);
-                $this->assertDeliveryOrdersBelongToSalesOrderWithoutLock($so, $newDoIds);
+                $this->assertDeliveryOrdersBelongToSalesOrderWithoutLock($actor, $so, $newDoIds);
                 $unionDoIds = array_values(array_unique(array_merge($existingDoIds, $newDoIds)));
                 sort($unionDoIds);
 
@@ -231,6 +234,7 @@ class SalesInvoiceService
         return DB::transaction(function () use ($actor, $invoice, $reason): SalesInvoice {
             // Canonical lock order: sales_orders -> delivery_orders (id ASC) -> sales_invoices
             $so = $this->lockSalesOrderById((int) $invoice->sales_order_id);
+            abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
             $attachedDoIds = $this->fetchAttachedDeliveryOrderIds((int) $invoice->id);
             $lockedDos = $this->lockDeliveryOrdersByIds((int) $so->id, $attachedDoIds);
             $lockedInvoice = $this->lockSalesInvoice((int) $invoice->id);
@@ -282,11 +286,19 @@ class SalesInvoiceService
     {
         try {
             return DB::transaction(function () use ($actor, $invoice): SalesInvoice {
-                // Canonical lock order: sales_orders -> delivery_orders (id ASC) -> sales_invoices
-                $so = $this->lockSalesOrderById((int) $invoice->sales_order_id);
+                // Canonical lock order: customers -> sales_orders -> delivery_orders (id ASC) -> sales_invoices
+                $salesOrderId = (int) (SalesInvoice::query()->whereKey($invoice->id)->value('sales_order_id') ?? abort(404));
+                [, $so] = $this->lockCustomerAndSalesOrder($salesOrderId, 'posting this sales invoice');
+                abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
                 $attachedDoIds = $this->fetchAttachedDeliveryOrderIds((int) $invoice->id);
                 $lockedDos = $this->lockDeliveryOrdersByIds((int) $so->id, $attachedDoIds);
                 $lockedInvoice = $this->lockSalesInvoice((int) $invoice->id);
+
+                if ((int) $lockedInvoice->sales_order_id !== (int) $so->id) {
+                    throw ValidationException::withMessages([
+                        'sales_order_id' => ['The sales invoice sales order was modified concurrently. Please retry posting this sales invoice.'],
+                    ]);
+                }
 
                 if ($lockedInvoice->status !== SalesInvoiceStatus::Draft) {
                     throw ValidationException::withMessages([
@@ -356,11 +368,19 @@ class SalesInvoiceService
     public function void(User $actor, SalesInvoice $invoice, string $reason): SalesInvoice
     {
         return DB::transaction(function () use ($actor, $invoice, $reason): SalesInvoice {
-            // Canonical lock order: sales_orders -> delivery_orders (id ASC) -> sales_invoices
-            $so = $this->lockSalesOrderById((int) $invoice->sales_order_id);
+            // Canonical lock order: customers -> sales_orders -> delivery_orders (id ASC) -> sales_invoices
+            $salesOrderId = (int) (SalesInvoice::query()->whereKey($invoice->id)->value('sales_order_id') ?? abort(404));
+            [, $so] = $this->lockCustomerAndSalesOrder($salesOrderId, 'voiding this sales invoice');
+            abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
             $attachedDoIds = $this->fetchAttachedDeliveryOrderIds((int) $invoice->id);
             $lockedDos = $this->lockDeliveryOrdersByIds((int) $so->id, $attachedDoIds);
             $lockedInvoice = $this->lockSalesInvoice((int) $invoice->id);
+
+            if ((int) $lockedInvoice->sales_order_id !== (int) $so->id) {
+                throw ValidationException::withMessages([
+                    'sales_order_id' => ['The sales invoice sales order was modified concurrently. Please retry voiding this sales invoice.'],
+                ]);
+            }
 
             if ($lockedInvoice->status !== SalesInvoiceStatus::Unpaid || bccomp((string) $lockedInvoice->paid_amount, '0.00', 2) !== 0) {
                 throw ValidationException::withMessages([
@@ -417,7 +437,18 @@ class SalesInvoiceService
     public function recordPayment(User $actor, SalesInvoice $invoice, array $data): CustomerPayment
     {
         return DB::transaction(function () use ($actor, $invoice, $data): CustomerPayment {
+            // Canonical lock order: customers -> sales_orders -> sales_invoices
+            $salesOrderId = (int) (SalesInvoice::query()->whereKey($invoice->id)->value('sales_order_id') ?? abort(404));
+            [, $so] = $this->lockCustomerAndSalesOrder($salesOrderId, 'recording this payment');
+            abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
+
             $lockedInvoice = $this->lockSalesInvoice((int) $invoice->id);
+
+            if ((int) $lockedInvoice->sales_order_id !== (int) $so->id) {
+                throw ValidationException::withMessages([
+                    'sales_order_id' => ['The sales invoice sales order was modified concurrently. Please retry recording this payment.'],
+                ]);
+            }
 
             if (! in_array($lockedInvoice->status, [SalesInvoiceStatus::Unpaid, SalesInvoiceStatus::PartiallyPaid], true)) {
                 throw ValidationException::withMessages([
@@ -509,13 +540,30 @@ class SalesInvoiceService
     public function voidPayment(User $actor, CustomerPayment $payment, string $reason): CustomerPayment
     {
         return DB::transaction(function () use ($actor, $payment, $reason): CustomerPayment {
-            // Canonical lock order: lock sales_invoices FIRST, then customer_payments.
-            $lockedInvoice = $this->lockSalesInvoice((int) $payment->sales_invoice_id);
+            // Canonical lock order: customers -> sales_orders -> sales_invoices -> customer_payments
+            $salesInvoiceId = (int) (CustomerPayment::query()->whereKey($payment->id)->value('sales_invoice_id') ?? abort(404));
+            $salesOrderId = (int) (SalesInvoice::query()->whereKey($salesInvoiceId)->value('sales_order_id') ?? abort(404));
+            [, $so] = $this->lockCustomerAndSalesOrder($salesOrderId, 'voiding this payment');
+            abort_unless($actor->canAccessWarehouse((int) $so->warehouse_id), 403, 'You do not have access to this warehouse.');
+
+            $lockedInvoice = $this->lockSalesInvoice($salesInvoiceId);
+
+            if ((int) $lockedInvoice->sales_order_id !== (int) $so->id) {
+                throw ValidationException::withMessages([
+                    'sales_order_id' => ['The sales invoice sales order was modified concurrently. Please retry voiding this payment.'],
+                ]);
+            }
 
             $lockedPayment = CustomerPayment::query()
                 ->whereKey($payment->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            if ((int) $lockedPayment->sales_invoice_id !== (int) $lockedInvoice->id) {
+                throw ValidationException::withMessages([
+                    'sales_invoice_id' => ['The customer payment invoice was modified concurrently. Please retry voiding this payment.'],
+                ]);
+            }
 
             if ($lockedPayment->status !== CustomerPaymentStatus::Posted) {
                 throw ValidationException::withMessages([
@@ -580,6 +628,24 @@ class SalesInvoiceService
             'paid_amount' => $paidAmount,
             'status' => $nextStatus,
         ]);
+    }
+
+    /**
+     * @return array{0: Customer, 1: SalesOrder}
+     */
+    private function lockCustomerAndSalesOrder(int $salesOrderId, string $action): array
+    {
+        $customerId = (int) (SalesOrder::query()->whereKey($salesOrderId)->value('customer_id') ?? abort(404));
+        $customer = Customer::query()->whereKey($customerId)->lockForUpdate()->firstOrFail();
+        $so = $this->lockSalesOrderById($salesOrderId);
+
+        if ((int) $so->customer_id !== (int) $customer->id) {
+            throw ValidationException::withMessages([
+                'customer_id' => ["The sales order customer was modified concurrently. Please retry {$action}."],
+            ]);
+        }
+
+        return [$customer, $so];
     }
 
     private function lockSalesOrderById(int $salesOrderId): SalesOrder
@@ -691,12 +757,21 @@ class SalesInvoiceService
     /**
      * @param  list<int>  $doIds
      */
-    private function assertDeliveryOrdersBelongToSalesOrderWithoutLock(SalesOrder $so, array $doIds): void
+    private function assertDeliveryOrdersBelongToSalesOrderWithoutLock(User $actor, SalesOrder $so, array $doIds): void
     {
         $rows = DeliveryOrder::query()
             ->whereIn('id', $doIds)
-            ->get(['id', 'sales_order_id', 'delivery_number'])
+            ->get(['id', 'sales_order_id', 'warehouse_id', 'delivery_number'])
             ->keyBy('id');
+
+        if (! $actor->hasAllWarehouseAccess()) {
+            $accessibleIds = $actor->accessibleWarehouseIds() ?? [];
+            $hasOutOfScope = $rows->contains(
+                static fn (DeliveryOrder $row): bool => ! in_array((int) $row->warehouse_id, $accessibleIds, true),
+            );
+
+            abort_if($hasOutOfScope, 403, 'You do not have access to one or more selected delivery orders.');
+        }
 
         foreach ($doIds as $doId) {
             $row = $rows->get($doId);
